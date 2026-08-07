@@ -151,6 +151,23 @@
   .msg.ai { background: #fff; border: 1px solid var(--border); }
   .chat-input { display: flex; gap: 8px; }
   .chat-input input { flex: 1; border: 1px solid var(--border); border-radius: 9px; padding: 10px 11px; font: inherit; }
+  .chat-input input:disabled { background: #F5F5F7; color: var(--text-faint); cursor: not-allowed; }
+
+  /* Attente d'un agent */
+  .msg-thinking { display: inline-flex; align-items: center; gap: 5px; }
+  .thinking-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--text-faint); animation: atlas-thinking 1.2s ease-in-out infinite; }
+  .thinking-dot:nth-child(2) { animation-delay: .16s; }
+  .thinking-dot:nth-child(3) { animation-delay: .32s; }
+  .thinking-label { margin-left: 5px; color: var(--text-faint); font-size: 12px; }
+
+  @keyframes atlas-thinking {
+    0%, 60%, 100% { opacity: .25; transform: translateY(0); }
+    30% { opacity: 1; transform: translateY(-2px); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .thinking-dot { animation: none; opacity: .5; }
+  }
   .muted-note { font-size: 11.5px; color: var(--text-faint); margin-top: 8px; }
 
   /* Auth — reprend les tokens du design system */

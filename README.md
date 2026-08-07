@@ -112,15 +112,33 @@ de `memberships` (`organisation_id`, `user_id`, `role`).
 - Les libellés de statut et leur tonalité (`tone`) sont stockés en base : ajouter
   un statut ne demande pas de modifier le code.
 
-## Prochaine étape : les workflows
+## Moteur d'agents
 
-Volontairement non implémentés. Les points d'accroche sont déjà en place :
+Atlas est le **plan de contrôle** (agents, prompts, conversations, exécutions,
+coûts). n8n est le **plan d'exécution** (LLM et connecteurs). Le contrat entre
+les deux est décrit dans [`docs/n8n-integration.md`](docs/n8n-integration.md).
 
-- `lib/actions/chat.ts` — enregistre le message utilisateur. C'est là que
-  l'appel n8n produira la réponse de l'agent.
-- `agents.status` / `agents.status_label` — mis à jour par les workflows pour
-  refléter l'activité réelle en temps réel.
-- `activities` — journal alimenté par les agents, affiché sur le tableau de bord.
+```
+Dirigeant → Server Action → agent_runs (running) → POST n8n ──┐ (retour immédiat)
+                                                               │
+   UI ← Realtime ← chat_messages ← POST /api/webhooks/n8n ←────┘
+```
+
+- `lib/agents/engine.ts` — compose le contexte, trace l'exécution, appelle n8n.
+  Accepte une réponse **synchrone** (`{ "reply": … }`) comme un rappel
+  **asynchrone** : les deux modes cohabitent sans configuration.
+- `app/api/webhooks/n8n/route.ts` — canal entrant. Jeton porteur comparé à temps
+  constant, signature HMAC vérifiée si présente, idempotence par `event_id`.
+- `agent_runs` — une ligne par tour d'agent : entrée, sortie, erreur, modèle,
+  tokens, coût. Base du débogage et de la facturation à l'usage.
+- `components/layout/realtime-bridge.tsx` — une souscription Realtime par
+  session ; tout changement en base redemande le rendu au serveur.
+
+Vérifier la sécurité du webhook :
+
+```bash
+ATLAS_URL=http://localhost:3000 N8N_WEBHOOK_SECRET=... ./scripts/test-webhook.sh
+```
 
 ## Scripts
 

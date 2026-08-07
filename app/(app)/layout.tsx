@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation';
 
 import { OrganisationProvider } from '@/components/layout/organisation-provider';
+import { RealtimeBridge } from '@/components/layout/realtime-bridge';
 import { Sidebar } from '@/components/layout/sidebar';
 import { getAgents } from '@/lib/queries';
 import { getSessionContext } from '@/lib/session';
@@ -28,6 +29,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       profile={context.profile}
       userId={context.userId}
     >
+      <RealtimeBridge />
       <div className="shell">
         <Sidebar agents={agents} />
         <main className="main">{children}</main>

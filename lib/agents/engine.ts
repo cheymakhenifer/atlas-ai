@@ -1,0 +1,226 @@
+import 'server-only';
+
+import { env } from '@/lib/env';
+import { resolveAgentWebhookUrl, serverEnv } from '@/lib/env.server';
+import { signPayload } from '@/lib/agents/signature';
+import { createAdminClient } from '@/lib/supabase/admin';
+import type { AgentRunTrigger, ChatMessageRow } from '@/types';
+
+/**
+ * Moteur d'agents.
+ *
+ * Atlas ne calcule pas la réponse : il compose le contexte, trace l'exécution
+ * et délègue à n8n. Deux modes sont acceptés, et le même appel gère les deux :
+ *
+ *   - SYNCHRONE  : n8n répond `{ "reply": "..." }` dans la réponse HTTP.
+ *                  Atlas clôture le tour immédiatement. C'est le mode des
+ *                  workflows « Respond to Webhook », et celui qui fonctionne en
+ *                  développement local sans tunnel.
+ *   - ASYNCHRONE : n8n accuse réception (202) puis rappelle
+ *                  `/api/webhooks/n8n` une fois le travail terminé. Seul mode
+ *                  viable pour des workflows longs en production.
+ *
+ * Cette double compatibilité est délibérée : elle permet de basculer
+ * progressivement sans casser les workflows existants.
+ */
+
+/** Nombre de messages d'historique transmis à l'agent. */
+const HISTORY_LIMIT = 20;
+
+/** Au-delà, on considère que n8n ne répondra pas dans cette requête. */
+const DISPATCH_TIMEOUT_MS = 15_000;
+
+/** Longueur maximale d'un message utilisateur. */
+export const MAX_MESSAGE_LENGTH = 4000;
+
+export interface DispatchInput {
+  organisationId: string;
+  agentSlug: string;
+  message: string;
+  /** Utilisateur à l'origine du tour. Null si déclenché par le système. */
+  requestedBy: string | null;
+  trigger?: AgentRunTrigger;
+}
+
+export interface DispatchResult {
+  runId: string | null;
+  /** Réponse obtenue immédiatement (mode synchrone). */
+  reply?: string;
+  error?: string;
+}
+
+interface N8nImmediateResponse {
+  reply?: unknown;
+  output?: unknown;
+  model?: unknown;
+  tokens_in?: unknown;
+  tokens_out?: unknown;
+  cost_usd?: unknown;
+}
+
+function asText(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
+}
+
+function asNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * Déclenche un tour d'agent.
+ *
+ * Ne lève jamais : toute erreur est renvoyée dans `error` et tracée dans le
+ * registre. Un agent qui échoue ne doit pas casser la page de l'utilisateur.
+ */
+export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchResult> {
+  const { organisationId, agentSlug, message, requestedBy, trigger = 'chat' } = input;
+
+  const webhookUrl = resolveAgentWebhookUrl(agentSlug);
+  if (!webhookUrl) {
+    return {
+      runId: null,
+      error: `Aucun workflow n8n n'est configuré pour l'agent « ${agentSlug} ».`,
+    };
+  }
+
+  const admin = createAdminClient();
+
+  // 1. Contexte : l'agent (nom, prompt système) et l'organisation.
+  const [{ data: agent }, { data: organisation }] = await Promise.all([
+    admin
+      .from('agents')
+      .select('slug, name, description, system_prompt')
+      .eq('organisation_id', organisationId)
+      .eq('slug', agentSlug)
+      .maybeSingle(),
+    admin.from('organisations').select('id, name, slug').eq('id', organisationId).maybeSingle(),
+  ]);
+
+  if (!agent || !organisation) {
+    return { runId: null, error: "Cet agent n'est pas installé pour votre organisation." };
+  }
+
+  // 2. Historique de la conversation, pour que l'agent ait de la suite dans
+  //    les idées. Trié à l'envers puis remis à l'endroit : on veut les N plus
+  //    RÉCENTS, pas les N premiers.
+  let history: Array<Pick<ChatMessageRow, 'role' | 'content' | 'created_at'>> = [];
+  if (requestedBy) {
+    const { data } = await admin
+      .from('chat_messages')
+      .select('role, content, created_at')
+      .eq('organisation_id', organisationId)
+      .eq('user_id', requestedBy)
+      .eq('agent_slug', agentSlug)
+      .order('created_at', { ascending: false })
+      .limit(HISTORY_LIMIT);
+
+    history = (data ?? []).reverse();
+  }
+
+  // 3. Enregistrement de l'exécution AVANT l'appel : si n8n échoue, la trace
+  //    existe déjà et l'erreur est consultable.
+  const { data: run, error: runError } = await admin
+    .from('agent_runs')
+    .insert({
+      organisation_id: organisationId,
+      agent_slug: agentSlug,
+      trigger,
+      status: 'running',
+      requested_by: requestedBy,
+      input: { message, history_size: history.length },
+      started_at: new Date().toISOString(),
+    })
+    .select('id')
+    .single();
+
+  if (runError || !run) {
+    return { runId: null, error: "L'exécution n'a pas pu être enregistrée." };
+  }
+
+  // 4. Appel de n8n.
+  const payload = {
+    event: 'agent.turn',
+    run_id: run.id,
+    trigger,
+    organisation: {
+      id: organisation.id,
+      name: organisation.name,
+      slug: organisation.slug,
+    },
+    agent: {
+      slug: agent.slug,
+      name: agent.name,
+      description: agent.description,
+      system_prompt: agent.system_prompt ?? '',
+    },
+    user: { id: requestedBy },
+    message,
+    history,
+    // n8n rappelle cette adresse en mode asynchrone. Le secret n'est pas
+    // transmis : n8n le détient de son côté.
+    callback_url: `${env.siteUrl.replace(/\/$/, '')}/api/webhooks/n8n`,
+    sent_at: new Date().toISOString(),
+  };
+
+  const rawBody = JSON.stringify(payload);
+
+  let response: Response;
+  try {
+    response = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Atlas-Signature': signPayload(rawBody, serverEnv.n8nWebhookSecret),
+        'X-Atlas-Run-Id': run.id,
+      },
+      body: rawBody,
+      signal: AbortSignal.timeout(DISPATCH_TIMEOUT_MS),
+    });
+  } catch (error) {
+    const reason =
+      error instanceof Error && error.name === 'TimeoutError'
+        ? "Le workflow n8n n'a pas répondu dans le délai imparti."
+        : "Le workflow n8n est injoignable.";
+
+    await admin.rpc('fail_agent_run', { p_run_id: run.id, p_error: reason });
+    return { runId: run.id, error: reason };
+  }
+
+  if (!response.ok) {
+    const reason = `Le workflow n8n a répondu ${response.status}.`;
+    await admin.rpc('fail_agent_run', { p_run_id: run.id, p_error: reason });
+    return { runId: run.id, error: reason };
+  }
+
+  // 5. Mode synchrone : la réponse est déjà là, on clôture.
+  //    Mode asynchrone : corps vide ou sans `reply`, on laisse le tour ouvert.
+  let immediate: N8nImmediateResponse | null = null;
+  try {
+    const text = await response.text();
+    immediate = text ? (JSON.parse(text) as N8nImmediateResponse) : null;
+  } catch {
+    // Corps non-JSON : traité comme un simple accusé de réception.
+    immediate = null;
+  }
+
+  const reply = asText(immediate?.reply);
+  if (!reply) {
+    return { runId: run.id };
+  }
+
+  const { error: completeError } = await admin.rpc('complete_agent_run', {
+    p_run_id: run.id,
+    p_reply: reply,
+    p_output: (immediate?.output as Record<string, unknown> | undefined) ?? null,
+    p_model: asText(immediate?.model),
+    p_tokens_in: asNumber(immediate?.tokens_in),
+    p_tokens_out: asNumber(immediate?.tokens_out),
+    p_cost_usd: asNumber(immediate?.cost_usd),
+  });
+
+  if (completeError) {
+    return { runId: run.id, error: "La réponse de l'agent n'a pas pu être enregistrée." };
+  }
+
+  return { runId: run.id, reply };
+}

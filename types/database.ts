@@ -218,7 +218,53 @@ export type ChatMessageRow = {
   agent_slug: string;
   role: ChatRole;
   content: string;
+  /** Exécution d'agent ayant produit ce message. Null pour les messages utilisateur. */
+  run_id: string | null;
   created_at: string;
+};
+
+/** Déclencheur d'un tour d'agent. */
+export type AgentRunTrigger = 'chat' | 'task' | 'delegation' | 'schedule' | 'system';
+
+/** Cycle de vie d'un tour d'agent. */
+export type AgentRunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
+
+/** États pour lesquels un travail est encore en cours côté moteur. */
+export const OPEN_RUN_STATUSES = ['queued', 'running'] as const;
+
+/**
+ * Registre d'exécution : une ligne par tour d'agent.
+ * Sert au suivi d'avancement, au débogage et à la mesure des coûts par client.
+ */
+export type AgentRunRow = {
+  id: string;
+  organisation_id: string;
+  agent_slug: string;
+  trigger: AgentRunTrigger;
+  status: AgentRunStatus;
+  /** Null quand le tour est déclenché par le système ou par un autre agent. */
+  requested_by: string | null;
+  input: Record<string, unknown>;
+  output: Record<string, unknown> | null;
+  error: string | null;
+  model: string | null;
+  tokens_in: number | null;
+  tokens_out: number | null;
+  /** Coût en dollars. `numeric` en base : jamais de flottant sur de la monnaie. */
+  cost_usd: number | null;
+  started_at: string | null;
+  finished_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+/** Déduplication des webhooks entrants (n8n réessaie en cas d'échec réseau). */
+export type WebhookEventRow = {
+  event_id: string;
+  source: string;
+  kind: string;
+  organisation_id: string | null;
+  received_at: string;
 };
 
 /**
@@ -250,7 +296,23 @@ export type Database = {
       orders: TableDef<OrderRow, 'summary' | 'tone'>;
       executive_items: TableDef<ExecutiveItemRow, 'summary' | 'tone' | 'scheduled_at'>;
       integrations: TableDef<IntegrationRow, 'description' | 'status'>;
-      chat_messages: TableDef<ChatMessageRow>;
+      chat_messages: TableDef<ChatMessageRow, 'run_id'>;
+      agent_runs: TableDef<
+        AgentRunRow,
+        | 'trigger'
+        | 'status'
+        | 'requested_by'
+        | 'input'
+        | 'output'
+        | 'error'
+        | 'model'
+        | 'tokens_in'
+        | 'tokens_out'
+        | 'cost_usd'
+        | 'started_at'
+        | 'finished_at'
+      >;
+      webhook_events: TableDef<WebhookEventRow, 'source' | 'organisation_id' | 'received_at'>;
     };
     Views: Record<string, never>;
     Functions: {
@@ -270,6 +332,31 @@ export type Database = {
       /** Installe les agents du catalogue absents d'une organisation existante. */
       sync_organisation_agents: {
         Args: { p_organisation_id: string };
+        Returns: number;
+      };
+      /** Clôture un tour d'agent et publie sa réponse. Réservée au service_role. */
+      complete_agent_run: {
+        Args: {
+          p_run_id: string;
+          p_reply?: string | null;
+          p_output?: Record<string, unknown> | null;
+          p_model?: string | null;
+          p_tokens_in?: number | null;
+          p_tokens_out?: number | null;
+          p_cost_usd?: number | null;
+          p_activity?: string | null;
+          p_activity_tone?: TagTone;
+        };
+        Returns: string | null;
+      };
+      /** Marque un tour d'agent en échec. Réservée au service_role. */
+      fail_agent_run: {
+        Args: { p_run_id: string; p_error: string };
+        Returns: undefined;
+      };
+      /** Clôt les exécutions restées ouvertes trop longtemps (n8n muet). */
+      expire_stale_agent_runs: {
+        Args: { p_organisation_id: string; p_older_than?: string };
         Returns: number;
       };
     };

@@ -2,106 +2,79 @@
 
 import { revalidatePath } from 'next/cache';
 
+import { dispatchAgentTurn, MAX_MESSAGE_LENGTH } from '@/lib/agents/engine';
+import { getAgentPresentation } from '@/lib/agents';
 import { createClient } from '@/lib/supabase/server';
-import { env } from '@/lib/env';
 import { requireSessionContext } from '@/lib/session';
 
 export interface ChatFormState {
   error?: string;
-  success?: string;
-}
-
-interface N8NReply {
-  reply?: string;
+  /** Exécution déclenchée, pour que l'interface affiche l'attente. */
+  runId?: string;
 }
 
 /**
- * Enregistre le message de l'utilisateur pour un agent donné.
+ * Envoie un message à un agent.
  *
- * Point d'accroche des workflows : c'est ici que sera déclenché l'appel n8n qui
- * produira la réponse de l'agent. Tant qu'il n'existe pas, seul le message
- * utilisateur est persisté.
+ * Le message de l'utilisateur est écrit avec SA session : la RLS s'applique.
+ * Le déclenchement du moteur passe ensuite par `dispatchAgentTurn`, qui trace
+ * l'exécution et appelle n8n.
+ *
+ * L'action ne bloque plus sur la réflexion de l'agent : soit n8n répond dans la
+ * foulée, soit il rappelle `/api/webhooks/n8n` et le temps réel affiche la
+ * réponse à son arrivée.
  */
 export async function sendChatMessage(
   _previousState: ChatFormState,
   formData: FormData,
 ): Promise<ChatFormState> {
   const content = String(formData.get('content') ?? '').trim();
-  const agentSlug = String(formData.get('agent_slug') ?? '');
+  const agentSlug = String(formData.get('agent_slug') ?? '').trim();
 
-  if (!content || !agentSlug) {
-    return { error: 'Message vide.' };
+  if (!content) {
+    return { error: 'Écrivez un message.' };
+  }
+
+  if (content.length > MAX_MESSAGE_LENGTH) {
+    return { error: `Message trop long (${MAX_MESSAGE_LENGTH} caractères maximum).` };
+  }
+
+  // Le slug vient du formulaire : il est validé contre le registre plutôt que
+  // repris tel quel. Sans cela, n'importe quelle valeur atterrissait en base et
+  // dans `revalidatePath`.
+  const presentation = getAgentPresentation(agentSlug);
+  if (!presentation) {
+    return { error: 'Agent inconnu.' };
   }
 
   const { organisation, userId } = await requireSessionContext();
   const supabase = createClient();
 
-  const { error: userMessageError } = await supabase.from('chat_messages').insert({
+  const { error: insertError } = await supabase.from('chat_messages').insert({
     organisation_id: organisation.id,
     user_id: userId,
-    agent_slug: agentSlug,
-    role: 'user' as const,
+    agent_slug: presentation.slug,
+    role: 'user',
     content,
   });
 
-  if (userMessageError) {
-    return { error: "Le message utilisateur n'a pas pu être enregistré." };
+  if (insertError) {
+    return { error: "Votre message n'a pas pu être enregistré." };
   }
 
-  if (agentSlug !== 'ceo') {
-    revalidatePath(`/${agentSlug}`);
-    return { success: 'Message enregistré.' };
-  }
-
-  const webhookUrl = env.n8nCeoWebhookUrl;
-  if (!webhookUrl) {
-    return { error: 'Le webhook n8n du CEO IA n’est pas configuré.' };
-  }
-
-  let n8nReply: N8NReply | null = null;
-  try {
-    const response = await fetch(webhookUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        message: content,
-        agent_slug: agentSlug,
-        organisation_id: organisation.id,
-        user_id: userId,
-      }),
-    });
-
-    if (!response.ok) {
-      throw new Error(`n8n a répondu avec le statut ${response.status}`);
-    }
-
-    n8nReply = (await response.json()) as N8NReply;
-    console.log('Réponse n8n reçue :', n8nReply);
-  } catch (error) {
-    return {
-      error: error instanceof Error ? error.message : 'Échec de la communication avec n8n.',
-    };
-  }
-
-  const reply = n8nReply?.reply?.trim();
-  if (!reply) {
-    return { error: 'Le webhook n8n n’a pas retourné de réponse exploitable.' };
-  }
-
-  const { error: assistantMessageError } = await supabase.from('chat_messages').insert({
-    organisation_id: organisation.id,
-    user_id: userId,
-    agent_slug: agentSlug,
-    role: 'assistant' as const,
-    content: reply,
+  const result = await dispatchAgentTurn({
+    organisationId: organisation.id,
+    agentSlug: presentation.slug,
+    message: content,
+    requestedBy: userId,
+    trigger: 'chat',
   });
 
-  if (assistantMessageError) {
-    return { error: 'Le message de réponse n’a pas pu être enregistré.' };
+  revalidatePath(presentation.href);
+
+  if (result.error) {
+    return { error: result.error, runId: result.runId ?? undefined };
   }
 
-  revalidatePath('/ceo');
-  return { success: 'Réponse enregistrée.' };
+  return { runId: result.runId ?? undefined };
 }

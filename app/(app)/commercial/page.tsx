@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 
+import { AgentConversation } from '@/components/agents/agent-conversation';
 import { AgentHero } from '@/components/agents/agent-hero';
 import { AgentListCard } from '@/components/agents/agent-list-card';
 import { Button } from '@/components/ui/button';
@@ -51,6 +52,11 @@ export default async function CommercialPage() {
           ))}
         </>
       </AgentListCard>
+
+      <AgentConversation
+        slug={SLUG}
+        agentName={agent?.name ?? 'Manager Commercial'}
+      />
     </>
   );
 }

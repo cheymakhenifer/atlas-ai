@@ -1,6 +1,9 @@
 import type {
   ActivityRow,
   AgentRow,
+  AgentRunRow,
+  AgentRunStatus,
+  AgentRunTrigger,
   AgentStatus,
   AgentTemplateRow,
   CampaignRow,
@@ -18,11 +21,15 @@ import type {
   OrganisationRow,
   ProfileRow,
   TagTone,
+  WebhookEventRow,
 } from './database';
 
 export type {
   ActivityRow,
   AgentRow,
+  AgentRunRow,
+  AgentRunStatus,
+  AgentRunTrigger,
   AgentStatus,
   AgentTemplateRow,
   CampaignRow,
@@ -40,6 +47,7 @@ export type {
   OrganisationRow,
   ProfileRow,
   TagTone,
+  WebhookEventRow,
 };
 
 /** Organisation accessible à l'utilisateur, avec son rôle dans celle-ci. */
