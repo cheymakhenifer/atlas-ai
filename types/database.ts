@@ -305,6 +305,38 @@ export type TaskRow = {
   updated_at: string;
 };
 
+/** Portée d'un souvenir : partagé par tous les agents, ou propre à l'un d'eux. */
+export type MemoryScope = 'organisation' | 'agent';
+
+export type MemoryKind = 'fact' | 'preference' | 'decision' | 'summary' | 'contact';
+
+/**
+ * Mémoire persistante d'un agent.
+ *
+ * Sans elle, chaque conversation repart des 20 derniers messages du fil : les
+ * agents ne connaissent ni les clients, ni les décisions passées, ni la façon
+ * de travailler du dirigeant. C'est ce qui sépare un assistant d'un salarié.
+ */
+export type AgentMemoryRow = {
+  id: string;
+  organisation_id: string;
+  scope: MemoryScope;
+  /** Renseigné uniquement quand `scope` vaut `agent`. */
+  agent_slug: string | null;
+  kind: MemoryKind;
+  content: string;
+  /** 1 (anecdotique) à 5 (structurant). Pilote ce qui remonte dans le contexte. */
+  importance: number;
+  source: 'agent' | 'user' | 'system';
+  source_run_id: string | null;
+  /** Un souvenir périmé n'est plus injecté. */
+  expires_at: string | null;
+  content_hash: string;
+  last_used_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 /** Déduplication des webhooks entrants (n8n réessaie en cas d'échec réseau). */
 export type WebhookEventRow = {
   event_id: string;
@@ -360,6 +392,17 @@ export type Database = {
         | 'finished_at'
       >;
       webhook_events: TableDef<WebhookEventRow, 'source' | 'organisation_id' | 'received_at'>;
+      agent_memories: TableDef<
+        AgentMemoryRow,
+        | 'scope'
+        | 'agent_slug'
+        | 'kind'
+        | 'importance'
+        | 'source'
+        | 'source_run_id'
+        | 'expires_at'
+        | 'last_used_at'
+      >;
       tasks: TableDef<
         TaskRow,
         | 'description'
@@ -457,6 +500,25 @@ export type Database = {
       decide_task: {
         Args: { p_task_id: string; p_approve: boolean };
         Returns: TaskRow;
+      };
+      /** Enregistre un souvenir. Déduplique sur le contenu normalisé. */
+      remember: {
+        Args: {
+          p_organisation_id: string;
+          p_content: string;
+          p_kind?: MemoryKind;
+          p_scope?: MemoryScope;
+          p_agent_slug?: string | null;
+          p_importance?: number;
+          p_expires_at?: string | null;
+          p_source_run_id?: string | null;
+        };
+        Returns: AgentMemoryRow;
+      };
+      /** Souvenirs pertinents pour un agent, triés par importance puis récence. */
+      recall: {
+        Args: { p_organisation_id: string; p_agent_slug?: string | null; p_limit?: number };
+        Returns: AgentMemoryRow[];
       };
     };
     Enums: {

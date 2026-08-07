@@ -81,6 +81,10 @@ l'appel vient bien d'Atlas.
     { "role": "user", "content": "…", "created_at": "…" },
     { "role": "assistant", "content": "…", "created_at": "…" }
   ],
+  "memory": [                     // ce que l'agent sait de l'entreprise
+    { "kind": "fact", "content": "Delta Fret = 38 % du CA.", "importance": 5 }
+  ],
+  "task": null,                   // renseigné pour une délégation
   "callback_url": "https://votre-domaine/api/webhooks/n8n",
   "sent_at": "2026-08-07T09:12:00.000Z"
 }
@@ -228,6 +232,38 @@ de conversation — le dirigeant ne parle qu'au CEO.
 
 Si la tâche exige une validation, `done` est **automatiquement rétrogradé** en
 `waiting_validation` : un agent ne s'auto-valide jamais.
+
+#### `memory.remember` — l'agent retient une information durable
+
+```json
+{
+  "event": "memory.remember",
+  "run_id": "3f1c…",
+  "content": "Delta Fret est le plus gros client : 38 % du chiffre d'affaires.",
+  "kind": "fact",
+  "scope": "organisation",
+  "importance": 5,
+  "expires_at": null
+}
+```
+
+`kind` ∈ `fact` | `preference` | `decision` | `summary` | `contact`
+`scope` ∈ `organisation` (su de tous les agents) | `agent` (propre à celui-ci)
+`importance` de 1 (anecdotique) à 5 (structurant) — pilote ce qui remonte dans
+le contexte quand la place manque.
+
+Atlas **déduplique** sur le contenu normalisé : réapprendre une information
+connue relève son importance au lieu de créer un doublon. Plafond de 500
+souvenirs par organisation (`422 MEMORY_FULL` au-delà).
+
+Les souvenirs pertinents sont réinjectés dans le champ `memory` de chaque
+`agent.turn` : **à placer dans le prompt système, pas dans le fil de messages.**
+
+#### `memory.forget` — une information n'est plus valable
+
+```json
+{ "event": "memory.forget", "memory_id": "7c4a…" }
+```
 
 #### `activity.log` — ligne du journal
 

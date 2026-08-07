@@ -1,5 +1,6 @@
 import type {
   ActivityRow,
+  AgentMemoryRow,
   AgentRow,
   AgentRunRow,
   AgentRunStatus,
@@ -16,6 +17,8 @@ import type {
   ManagerReportRow,
   MemberRole,
   MembershipRow,
+  MemoryKind,
+  MemoryScope,
   MetricRow,
   OrderRow,
   OrganisationRow,
@@ -29,6 +32,7 @@ import type {
 
 export type {
   ActivityRow,
+  AgentMemoryRow,
   AgentRow,
   AgentRunRow,
   AgentRunStatus,
@@ -45,6 +49,8 @@ export type {
   ManagerReportRow,
   MemberRole,
   MembershipRow,
+  MemoryKind,
+  MemoryScope,
   MetricRow,
   OrderRow,
   OrganisationRow,

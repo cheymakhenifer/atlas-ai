@@ -27,11 +27,32 @@ import type { AgentRunTrigger, ChatMessageRow, TagTone } from '@/types';
 /** Nombre de messages d'historique transmis à l'agent. */
 const HISTORY_LIMIT = 20;
 
+/**
+ * Nombre de souvenirs injectés dans le contexte.
+ *
+ * Plafonné volontairement : la mémoire est facturée en tokens à CHAQUE appel.
+ * Trente souvenirs bien choisis valent mieux que deux cents qui noient le
+ * signal et triplent le coût.
+ */
+const MEMORY_LIMIT = 30;
+
 /** Au-delà, on considère que n8n ne répondra pas dans cette requête. */
 const DISPATCH_TIMEOUT_MS = 15_000;
 
 /** Longueur maximale d'un message utilisateur. */
 export const MAX_MESSAGE_LENGTH = 4000;
+
+/**
+ * Plafond d'exécutions par organisation et par heure.
+ *
+ * Garde-fou de coût, pas de performance. Chaque tour d'agent est un appel LLM
+ * facturé : sans plafond, une boucle de workflow ou un client très actif peut
+ * transformer une facture mensuelle en facture horaire. Le seuil est
+ * volontairement généreux — il doit gêner l'emballement, pas l'usage normal.
+ *
+ * Réglable par organisation plus tard, quand il y aura des plans tarifaires.
+ */
+const MAX_RUNS_PER_HOUR = Number(process.env.ATLAS_MAX_RUNS_PER_HOUR ?? 120);
 
 export interface DispatchInput {
   organisationId: string;
@@ -125,8 +146,9 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
 
   const admin = createAdminClient();
 
-  // 1. Contexte : l'agent (nom, prompt système) et l'organisation.
-  const [{ data: agent }, { data: organisation }] = await Promise.all([
+  // 1. Contexte : l'agent (nom, prompt système), l'organisation, et ce que
+  //    l'agent sait déjà de cette entreprise.
+  const [{ data: agent }, { data: organisation }, { data: memories }] = await Promise.all([
     admin
       .from('agents')
       .select('slug, name, description, system_prompt')
@@ -134,6 +156,11 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
       .eq('slug', agentSlug)
       .maybeSingle(),
     admin.from('organisations').select('id, name, slug').eq('id', organisationId).maybeSingle(),
+    admin.rpc('recall', {
+      p_organisation_id: organisationId,
+      p_agent_slug: agentSlug,
+      p_limit: MEMORY_LIMIT,
+    }),
   ]);
 
   if (!agent || !organisation) {
@@ -163,7 +190,29 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
     history = (data ?? []).reverse();
   }
 
-  // 3. Enregistrement de l'exécution AVANT l'appel : si n8n échoue, la trace
+  // 3. Plafond horaire.
+  //
+  //    Contrôlé ici plutôt qu'en base : le moteur est le SEUL chemin de création
+  //    d'exécutions (les autres écritures sont interdites par la RLS), donc la
+  //    couverture est complète. Deux requêtes simultanées pourraient franchir le
+  //    seuil de un ou deux — sans conséquence pour un garde-fou de coût.
+  const runWindowStart = new Date(Date.now() - 3_600_000).toISOString();
+  const { count: recentRuns } = await admin
+    .from('agent_runs')
+    .select('id', { count: 'exact', head: true })
+    .eq('organisation_id', organisationId)
+    .gte('created_at', runWindowStart);
+
+  if ((recentRuns ?? 0) >= MAX_RUNS_PER_HOUR) {
+    return {
+      runId: null,
+      error:
+        'Limite d’activité atteinte pour cette heure. Vos agents reprendront ' +
+        'automatiquement. Contactez-nous si vous avez besoin d’un plafond plus élevé.',
+    };
+  }
+
+  // 4. Enregistrement de l'exécution AVANT l'appel : si n8n échoue, la trace
   //    existe déjà et l'erreur est consultable.
   const { data: run, error: runError } = await admin
     .from('agent_runs')
@@ -173,7 +222,12 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
       trigger,
       status: 'running',
       requested_by: requestedBy,
-      input: { message, history_size: history.length, task_id: task?.id ?? null },
+      input: {
+        message,
+        history_size: history.length,
+        memory_size: (memories ?? []).length,
+        task_id: task?.id ?? null,
+      },
       started_at: new Date().toISOString(),
     })
     .select('id')
@@ -183,7 +237,7 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
     return { runId: null, error: "L'exécution n'a pas pu être enregistrée." };
   }
 
-  // 4. Appel de n8n.
+  // 5. Appel de n8n.
   const payload = {
     event: 'agent.turn',
     run_id: run.id,
@@ -202,6 +256,13 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
     user: { id: requestedBy },
     message,
     history,
+    // Ce que l'agent sait de l'entreprise, du plus structurant au plus récent.
+    // À placer dans le prompt système côté n8n, pas dans le fil de messages.
+    memory: (memories ?? []).map((memory) => ({
+      kind: memory.kind,
+      content: memory.content,
+      importance: memory.importance,
+    })),
     // Présent uniquement pour une délégation : l'agent sait qu'il exécute une
     // tâche et non qu'il répond à une conversation.
     task: task ?? null,
@@ -247,7 +308,7 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
     return { runId: run.id, error: reason };
   }
 
-  // 5. Mode synchrone : la réponse est déjà là, on clôture.
+  // 6. Mode synchrone : la réponse est déjà là, on clôture.
   //    Mode asynchrone : corps vide ou sans `reply`, on laisse le tour ouvert.
   let immediate: N8nImmediateResponse | null = null;
   try {

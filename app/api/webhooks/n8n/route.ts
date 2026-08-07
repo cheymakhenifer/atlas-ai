@@ -4,7 +4,7 @@ import { delegateTask } from '@/lib/agents/delegation';
 import { serverEnv } from '@/lib/env.server';
 import { safeEqual, verifySignature } from '@/lib/agents/signature';
 import { createAdminClient } from '@/lib/supabase/admin';
-import type { AgentStatus, TagTone, TaskPriority, TaskStatus } from '@/types';
+import type { AgentStatus, MemoryKind, TagTone, TaskPriority, TaskStatus } from '@/types';
 
 /**
  * Webhook entrant : le canal par lequel n8n écrit dans Atlas.
@@ -30,6 +30,13 @@ export const dynamic = 'force-dynamic';
 const AGENT_STATUSES: readonly AgentStatus[] = ['active', 'idle', 'attention'];
 const TAG_TONES: readonly TagTone[] = ['red', 'amber', 'green', 'blue', 'neutral'];
 const TASK_PRIORITIES: readonly TaskPriority[] = ['low', 'normal', 'high', 'urgent'];
+const MEMORY_KINDS: readonly MemoryKind[] = [
+  'fact',
+  'preference',
+  'decision',
+  'summary',
+  'contact',
+];
 const TASK_STATUSES: readonly TaskStatus[] = [
   'todo',
   'in_progress',
@@ -59,6 +66,12 @@ function decimal(payload: Payload, key: string): number | null {
 function tone(payload: Payload, key: string): TagTone {
   const value = payload[key];
   return TAG_TONES.includes(value as TagTone) ? (value as TagTone) : 'blue';
+}
+
+/** Nature d'un souvenir, repliée sur « fact » si absente ou invalide. */
+function memoryKind(payload: Payload, key: string): MemoryKind {
+  const value = payload[key];
+  return MEMORY_KINDS.includes(value as MemoryKind) ? (value as MemoryKind) : 'fact';
 }
 
 /** Priorité de tâche, repliée sur « normal » si absente ou invalide. */
@@ -364,6 +377,69 @@ async function handleEvent(
       }
 
       return NextResponse.json({ ok: true, status: task?.status });
+    }
+
+    /**
+     * L'agent retient une information durable.
+     *
+     * C'est lui qui décide ce qui mérite d'être mémorisé — le prompt système
+     * l'y invite. Atlas se contente de dédupliquer, de plafonner et de tracer.
+     */
+    case 'memory.remember': {
+      const content = text(payload, 'content');
+      if (!content) return fail(400, 'Champ « content » manquant.');
+
+      let organisationId = text(payload, 'organisation_id');
+      let agentSlug = text(payload, 'agent_slug');
+
+      if (runId) {
+        const { data: run } = await admin
+          .from('agent_runs')
+          .select('organisation_id, agent_slug')
+          .eq('id', runId)
+          .maybeSingle();
+
+        if (!run) return fail(404, 'Exécution introuvable.');
+        organisationId = run.organisation_id;
+        agentSlug = agentSlug ?? run.agent_slug;
+      }
+
+      if (!organisationId) {
+        return fail(400, 'Champ « organisation_id » requis.');
+      }
+
+      const scope = payload.scope === 'agent' ? 'agent' : 'organisation';
+
+      const { data: memory, error } = await admin.rpc('remember', {
+        p_organisation_id: organisationId,
+        p_content: content,
+        p_kind: memoryKind(payload, 'kind'),
+        p_scope: scope,
+        p_agent_slug: scope === 'agent' ? agentSlug : null,
+        p_importance: integer(payload, 'importance') ?? 3,
+        p_expires_at: text(payload, 'expires_at'),
+        p_source_run_id: runId,
+      });
+
+      if (error) {
+        if (error.message === 'MEMORY_FULL') {
+          return fail(422, 'Mémoire pleine : supprimez des souvenirs obsolètes.');
+        }
+        return fail(422, error.message);
+      }
+
+      return NextResponse.json({ ok: true, memory_id: memory?.id });
+    }
+
+    /** L'agent constate qu'une information n'est plus valable. */
+    case 'memory.forget': {
+      const memoryId = text(payload, 'memory_id');
+      if (!memoryId) return fail(400, 'Champ « memory_id » manquant.');
+
+      const { error } = await admin.from('agent_memories').delete().eq('id', memoryId);
+
+      if (error) return fail(500, error.message);
+      return NextResponse.json({ ok: true });
     }
 
     default:
