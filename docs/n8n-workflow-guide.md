@@ -109,20 +109,33 @@ affiché reste à zéro. **Tenez la table de prix à jour.**
 
 **`Répondre à Atlas`** — renvoie le JSON. Atlas est en mode synchrone.
 
-**Branche d'échec** : `Préparer l'échec` → `Signaler l'échec à Atlas`
-(`agent.failed` vers `callback_url`) → réponse.
-Sans elle, l'utilisateur resterait devant « l'agent réfléchit » jusqu'à
-l'expiration automatique de 5 minutes.
+**Branche d'échec** : `Préparer l'échec` → `Répondre (échec)`, qui renvoie
+`{"error": "…"}`. Atlas marque alors l'exécution en échec immédiatement.
+
+> **Règle structurante : aucun appel réseau avant un nœud `Respond`.**
+> La première version plaçait un `httpRequest` vers `callback_url` dans la
+> branche d'échec. Quand cette adresse est injoignable — Atlas en local, n8n
+> dans le cloud — ce nœud échoue, la branche s'arrête, aucun `Respond` n'est
+> atteint, et **le webhook renvoie un corps vide**. C'est précisément le
+> symptôme observé au premier import. En mode synchrone, l'échec se signale
+> dans la réponse, pas par un rappel.
 
 ### Branche `document.uploaded`
 
 | Nœud | Rôle |
 | --- | --- |
+| `Répondre (document)` | **En premier** : accuse réception avant tout traitement |
 | `Télécharger le fichier` | GET sur `download_url` (URL signée, valable 1 h), sortie binaire |
 | `Type de fichier ?` | Aiguille sur `mime_type` : PDF, tableur, ou texte |
 | `Extraire (PDF/tableur/texte)` | `extractFromFile` selon le cas |
 | `Normaliser le texte` | Ramène les trois sorties à un champ `text` unique |
 | `Renvoyer le texte à Atlas` | `document.extracted` vers `callback_url` |
+
+L'accusé de réception est envoyé **avant** le téléchargement : l'analyse d'un
+PDF peut durer, et Atlas n'attend pas — il reçoit le texte plus tard par
+`document.extracted`. Les nœuds `httpRequest` de cette branche sont en
+`continueRegularOutput` : un rappel qui échoue n'interrompt plus rien, puisque
+la réponse est déjà partie.
 
 La branche d'erreur envoie **le même événement** avec `error` à la place de
 `text` : un document ne reste jamais « en analyse » indéfiniment.
@@ -142,12 +155,16 @@ Le détail complet est dans [`n8n-integration.md`](n8n-integration.md). Résumé
 `message`, `history[]`, `memory[]`, `documents[]`, `task|null`, `callback_url`.
 En-têtes : `X-Atlas-Signature` (HMAC du corps), `X-Atlas-Run-Id`.
 
-**n8n → Atlas** (réponse synchrone) :
-```json
-{ "reply": "…", "model": "gpt-4o", "tokens_in": 0, "tokens_out": 0, "cost_usd": 0 }
-```
+**n8n → Atlas** (réponse synchrone) — trois formes possibles :
 
-Seul `reply` est obligatoire ; les autres alimentent le suivi des coûts.
+| Réponse | Interprétation par Atlas |
+| --- | --- |
+| `{ "reply": "…", "model": …, "tokens_in": …, "cost_usd": … }` | Succès. Message publié, coût enregistré. |
+| `{ "error": "…" }` | **Échec.** Exécution marquée en échec, message affiché à l'utilisateur. |
+| Corps vide ou sans `reply` | Mode asynchrone présumé : Atlas attend un rappel. Le corps reçu est conservé dans `agent_runs.output` pour diagnostic. |
+
+Seul `reply` est obligatoire en cas de succès ; les autres alimentent le suivi
+des coûts.
 
 ---
 

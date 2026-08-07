@@ -106,7 +106,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// L'appel LLM a échoué. On prévient Atlas plutôt que de laisser\n// l'utilisateur devant « l'agent réfléchit » jusqu'à l'expiration.\n\nconst ctx = $('Composer le contexte').first().json;\n\nreturn [\n  {\n    json: {\n      event: 'agent.failed',\n      run_id: ctx.run_id,\n      error: ($json.error?.message || $json.message || 'Appel LLM en échec').slice(0, 500),\n      callback_url: ctx.callback_url,\n    },\n  },\n];"
+        "jsCode": "// L'appel LLM a échoué. On le dit DANS LA RÉPONSE, sans appel réseau.\n//\n// Le rappel vers Atlas est impossible ici : callback_url peut pointer sur une\n// adresse que n8n ne joint pas (Atlas en local). Un nœud HTTP placé avant le\n// nœud Respond ferait échouer toute la branche et le webhook renverrait un\n// corps VIDE — c'est exactement le défaut qui a été diagnostiqué.\n\nconst message =\n  $json.error?.message ||\n  $json.message ||\n  $json.error?.error?.message ||\n  'Appel LLM en échec';\n\nreturn [{ json: { error: String(message).slice(0, 500) } }];"
       },
       "name": "Préparer l’échec",
       "type": "n8n-nodes-base.code",
@@ -119,34 +119,8 @@
     },
     {
       "parameters": {
-        "method": "POST",
-        "url": "={{ $json.callback_url }}",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ event: $json.event, run_id: $json.run_id, error: $json.error }) }}",
-        "options": {}
-      },
-      "name": "Signaler l’échec à Atlas",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        440,
-        260
-      ],
-      "id": "a1000000-0000-4000-8000-000000000008",
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "REMPLACER",
-          "name": "Atlas — Authorization"
-        }
-      }
-    },
-    {
-      "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ { ok: false } }}",
+        "responseBody": "={{ $json }}",
         "options": {
           "responseCode": 200
         }
@@ -155,7 +129,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1,
       "position": [
-        680,
+        440,
         260
       ],
       "id": "a1000000-0000-4000-8000-000000000009"
@@ -281,20 +255,21 @@
           "id": "REMPLACER",
           "name": "Atlas — Authorization"
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ { ok: true } }}",
+        "responseBody": "={{ { ok: true, accepted: true } }}",
         "options": {}
       },
       "name": "Répondre (document)",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1,
       "position": [
-        920,
-        520
+        -300,
+        700
       ],
       "id": "a1000000-0000-4000-8000-000000000017"
     },
@@ -335,22 +310,8 @@
           "id": "REMPLACER",
           "name": "Atlas — Authorization"
         }
-      }
-    },
-    {
-      "parameters": {
-        "respondWith": "json",
-        "responseBody": "={{ { ok: false } }}",
-        "options": {}
       },
-      "name": "Répondre (document en échec)",
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1,
-      "position": [
-        680,
-        820
-      ],
-      "id": "a1000000-0000-4000-8000-000000000020"
+      "onError": "continueRegularOutput"
     },
     {
       "parameters": {
@@ -393,7 +354,7 @@
         ],
         [
           {
-            "node": "Télécharger le fichier",
+            "node": "Répondre (document)",
             "type": "main",
             "index": 0
           }
@@ -451,18 +412,18 @@
       "main": [
         [
           {
-            "node": "Signaler l’échec à Atlas",
+            "node": "Répondre (échec)",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Signaler l’échec à Atlas": {
+    "Répondre (document)": {
       "main": [
         [
           {
-            "node": "Répondre (échec)",
+            "node": "Télécharger le fichier",
             "type": "main",
             "index": 0
           }
@@ -556,33 +517,11 @@
         ]
       ]
     },
-    "Renvoyer le texte à Atlas": {
-      "main": [
-        [
-          {
-            "node": "Répondre (document)",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Préparer l’échec (document)": {
       "main": [
         [
           {
             "node": "Signaler l’échec (document)",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Signaler l’échec (document)": {
-      "main": [
-        [
-          {
-            "node": "Répondre (document en échec)",
             "type": "main",
             "index": 0
           }

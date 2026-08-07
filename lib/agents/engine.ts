@@ -107,6 +107,8 @@ export interface DispatchResult {
 
 interface N8nImmediateResponse {
   reply?: unknown;
+  /** Échec signalé dans la réponse synchrone, sans passer par le rappel. */
+  error?: unknown;
   output?: unknown;
   model?: unknown;
   tokens_in?: unknown;
@@ -357,6 +359,25 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
   } catch {
     // Corps non-JSON : traité comme un simple accusé de réception.
     immediate = null;
+  }
+
+  // Échec annoncé dans la réponse elle-même.
+  //
+  // Indispensable en mode synchrone : le workflow ne PEUT pas signaler l'échec
+  // par un rappel, puisque `callback_url` pointe sur Atlas — inatteignable
+  // depuis n8n Cloud en développement local. Sans ce cas, un workflow en erreur
+  // devait choisir entre appeler une adresse injoignable et ne rien dire.
+  const immediateError = asText(immediate?.error);
+  if (immediateError && !asText(immediate?.reply)) {
+    await admin.rpc('fail_agent_run', { p_run_id: run.id, p_error: immediateError });
+    if (task) {
+      await admin.rpc('update_agent_task', {
+        p_task_id: task.id,
+        p_status: 'failed',
+        p_result: immediateError,
+      });
+    }
+    return { runId: run.id, error: immediateError };
   }
 
   const reply = asText(immediate?.reply);
