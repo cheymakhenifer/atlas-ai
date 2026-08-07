@@ -329,10 +329,13 @@ export type Database = {
         Args: { p_name: string; p_slug?: string | null };
         Returns: string;
       };
-      /** Installe les agents du catalogue absents d'une organisation existante. */
+      /**
+       * Installe les agents du catalogue absents d'une organisation existante
+       * et comble les prompts système manquants (migration 0003).
+       */
       sync_organisation_agents: {
         Args: { p_organisation_id: string };
-        Returns: number;
+        Returns: { installed: number; prompts_filled: number };
       };
       /** Clôture un tour d'agent et publie sa réponse. Réservée au service_role. */
       complete_agent_run: {

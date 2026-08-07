@@ -50,15 +50,19 @@ export async function sendChatMessage(
   const { organisation, userId } = await requireSessionContext();
   const supabase = createClient();
 
-  const { error: insertError } = await supabase.from('chat_messages').insert({
-    organisation_id: organisation.id,
-    user_id: userId,
-    agent_slug: presentation.slug,
-    role: 'user',
-    content,
-  });
+  const { data: inserted, error: insertError } = await supabase
+    .from('chat_messages')
+    .insert({
+      organisation_id: organisation.id,
+      user_id: userId,
+      agent_slug: presentation.slug,
+      role: 'user',
+      content,
+    })
+    .select('id')
+    .single();
 
-  if (insertError) {
+  if (insertError || !inserted) {
     return { error: "Votre message n'a pas pu être enregistré." };
   }
 
@@ -68,6 +72,8 @@ export async function sendChatMessage(
     message: content,
     requestedBy: userId,
     trigger: 'chat',
+    // Déjà écrit ci-dessus : il ne doit pas repartir dans l'historique.
+    excludeMessageId: inserted.id,
   });
 
   revalidatePath(presentation.href);

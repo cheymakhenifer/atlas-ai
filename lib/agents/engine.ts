@@ -4,7 +4,7 @@ import { env } from '@/lib/env';
 import { resolveAgentWebhookUrl, serverEnv } from '@/lib/env.server';
 import { signPayload } from '@/lib/agents/signature';
 import { createAdminClient } from '@/lib/supabase/admin';
-import type { AgentRunTrigger, ChatMessageRow } from '@/types';
+import type { AgentRunTrigger, ChatMessageRow, TagTone } from '@/types';
 
 /**
  * Moteur d'agents.
@@ -40,6 +40,16 @@ export interface DispatchInput {
   /** Utilisateur à l'origine du tour. Null si déclenché par le système. */
   requestedBy: string | null;
   trigger?: AgentRunTrigger;
+  /**
+   * Message déjà enregistré correspondant à `message`, à exclure de
+   * l'historique.
+   *
+   * L'appelant écrit le message de l'utilisateur en base AVANT de déclencher le
+   * moteur. Sans cette exclusion, le message courant part deux fois vers n8n :
+   * une fois dans `history`, une fois dans `message`. L'agent voit alors la
+   * question en double, ce qui dégrade sa réponse et gonfle les tokens.
+   */
+  excludeMessageId?: string;
 }
 
 export interface DispatchResult {
@@ -56,7 +66,11 @@ interface N8nImmediateResponse {
   tokens_in?: unknown;
   tokens_out?: unknown;
   cost_usd?: unknown;
+  activity?: unknown;
+  activity_tone?: unknown;
 }
+
+const TAG_TONES: readonly TagTone[] = ['red', 'amber', 'green', 'blue', 'neutral'];
 
 function asText(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
@@ -66,6 +80,10 @@ function asNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+function asTone(value: unknown): TagTone {
+  return TAG_TONES.includes(value as TagTone) ? (value as TagTone) : 'blue';
+}
+
 /**
  * Déclenche un tour d'agent.
  *
@@ -73,7 +91,14 @@ function asNumber(value: unknown): number | null {
  * registre. Un agent qui échoue ne doit pas casser la page de l'utilisateur.
  */
 export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchResult> {
-  const { organisationId, agentSlug, message, requestedBy, trigger = 'chat' } = input;
+  const {
+    organisationId,
+    agentSlug,
+    message,
+    requestedBy,
+    trigger = 'chat',
+    excludeMessageId,
+  } = input;
 
   const webhookUrl = resolveAgentWebhookUrl(agentSlug);
   if (!webhookUrl) {
@@ -105,14 +130,20 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
   //    RÉCENTS, pas les N premiers.
   let history: Array<Pick<ChatMessageRow, 'role' | 'content' | 'created_at'>> = [];
   if (requestedBy) {
-    const { data } = await admin
+    let query = admin
       .from('chat_messages')
       .select('role, content, created_at')
       .eq('organisation_id', organisationId)
       .eq('user_id', requestedBy)
-      .eq('agent_slug', agentSlug)
-      .order('created_at', { ascending: false })
-      .limit(HISTORY_LIMIT);
+      .eq('agent_slug', agentSlug);
+
+    // Le message courant est déjà en base : il part dans `message`, pas dans
+    // l'historique, sinon l'agent le reçoit deux fois.
+    if (excludeMessageId) {
+      query = query.neq('id', excludeMessageId);
+    }
+
+    const { data } = await query.order('created_at', { ascending: false }).limit(HISTORY_LIMIT);
 
     history = (data ?? []).reverse();
   }
@@ -208,6 +239,9 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
     return { runId: run.id };
   }
 
+  // Mêmes champs que l'événement `agent.reply` du webhook : les deux modes
+  // doivent honorer le même contrat, sinon `activity` serait silencieusement
+  // ignoré en synchrone et le journal d'activité resterait vide.
   const { error: completeError } = await admin.rpc('complete_agent_run', {
     p_run_id: run.id,
     p_reply: reply,
@@ -216,6 +250,8 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
     p_tokens_in: asNumber(immediate?.tokens_in),
     p_tokens_out: asNumber(immediate?.tokens_out),
     p_cost_usd: asNumber(immediate?.cost_usd),
+    p_activity: asText(immediate?.activity),
+    p_activity_tone: asTone(immediate?.activity_tone),
   });
 
   if (completeError) {
