@@ -183,6 +183,25 @@ npm run test:e2e
 Puis, dans l'interface : écrivez au CEO. Si la réponse arrive et que la page
 **Paramètres → Consommation** affiche un coût non nul, tout est branché.
 
+## Isoler une réponse vide — procédure
+
+Si le webhook répond `200` avec un corps vide, **ne cherchez pas dans le gros
+workflow**. Importez d'abord [`n8n-atlas-ping.json`](n8n-atlas-ping.json) :
+3 nœuds, aucun credential, aucun appel externe, chemin `atlas-ping`.
+
+```bash
+curl -s -X POST https://<votre-instance>/webhook/atlas-ping \
+  -H 'Content-Type: application/json' \
+  -d '{"event":"agent.turn","agent":{"slug":"ceo"}}'
+```
+
+| Résultat | Conclusion |
+| --- | --- |
+| `{"reply":"PONG — …"}` | Le webhook et le nœud *Respond* fonctionnent. Le problème est **en aval** dans le gros workflow : Switch, appel OpenAI, ou une branche qui n'atteint aucun *Respond*. |
+| Corps vide | Le problème est **dans le webhook lui-même**. Vérifiez que *Respond* vaut bien **« Using Respond to Webhook node »** et non « Immediately ». C'est le réglage le plus souvent perdu à l'import. |
+
+Cette bissection prend deux minutes et tranche définitivement.
+
 ### Le workflow répond 200 avec un corps VIDE
 
 Observé lors du premier import réel. Atlas interprète alors la réponse comme un

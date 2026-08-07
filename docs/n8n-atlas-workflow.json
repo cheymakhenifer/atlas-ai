@@ -20,62 +20,10 @@
     },
     {
       "parameters": {
-        "rules": {
-          "values": [
-            {
-              "conditions": {
-                "options": {
-                  "caseSensitive": true,
-                  "leftValue": "",
-                  "typeValidation": "strict",
-                  "version": 2
-                },
-                "conditions": [
-                  {
-                    "id": "r1",
-                    "leftValue": "={{ $json.body.event }}",
-                    "rightValue": "agent.turn",
-                    "operator": {
-                      "type": "string",
-                      "operation": "equals"
-                    }
-                  }
-                ],
-                "combinator": "and"
-              },
-              "renameOutput": true,
-              "outputKey": "agent.turn"
-            },
-            {
-              "conditions": {
-                "options": {
-                  "caseSensitive": true,
-                  "leftValue": "",
-                  "typeValidation": "strict",
-                  "version": 2
-                },
-                "conditions": [
-                  {
-                    "id": "r2",
-                    "leftValue": "={{ $json.body.event }}",
-                    "rightValue": "document.uploaded",
-                    "operator": {
-                      "type": "string",
-                      "operation": "equals"
-                    }
-                  }
-                ],
-                "combinator": "and"
-              },
-              "renameOutput": true,
-              "outputKey": "document.uploaded"
-            }
-          ]
-        },
-        "options": {
-          "fallbackOutput": "extra",
-          "renameFallbackOutput": "inconnu"
-        }
+        "mode": "expression",
+        "numberOutputs": 3,
+        "output": "={{ ({'agent.turn':0,'document.uploaded':1})[$json.body.event] ?? 2 }}",
+        "options": {}
       },
       "name": "Quel événement ?",
       "type": "n8n-nodes-base.switch",
@@ -237,62 +185,10 @@
     },
     {
       "parameters": {
-        "rules": {
-          "values": [
-            {
-              "conditions": {
-                "options": {
-                  "caseSensitive": true,
-                  "leftValue": "",
-                  "typeValidation": "strict",
-                  "version": 2
-                },
-                "conditions": [
-                  {
-                    "id": "d1",
-                    "leftValue": "={{ $('Webhook Atlas').first().json.body.document.mime_type }}",
-                    "rightValue": "application/pdf",
-                    "operator": {
-                      "type": "string",
-                      "operation": "equals"
-                    }
-                  }
-                ],
-                "combinator": "and"
-              },
-              "renameOutput": true,
-              "outputKey": "pdf"
-            },
-            {
-              "conditions": {
-                "options": {
-                  "caseSensitive": true,
-                  "leftValue": "",
-                  "typeValidation": "strict",
-                  "version": 2
-                },
-                "conditions": [
-                  {
-                    "id": "d2",
-                    "leftValue": "={{ $('Webhook Atlas').first().json.body.document.mime_type }}",
-                    "rightValue": "spreadsheet",
-                    "operator": {
-                      "type": "string",
-                      "operation": "contains"
-                    }
-                  }
-                ],
-                "combinator": "and"
-              },
-              "renameOutput": true,
-              "outputKey": "tableur"
-            }
-          ]
-        },
-        "options": {
-          "fallbackOutput": "extra",
-          "renameFallbackOutput": "texte"
-        }
+        "mode": "expression",
+        "numberOutputs": 3,
+        "output": "={{ (() => { const m = $('Webhook Atlas').first().json.body.document.mime_type || ''; return m === 'application/pdf' ? 0 : (m.includes('spreadsheet') || m.includes('excel') ? 1 : 2); })() }}",
+        "options": {}
       },
       "name": "Type de fichier ?",
       "type": "n8n-nodes-base.switch",

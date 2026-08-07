@@ -1,0 +1,78 @@
+{
+  "name": "Atlas — Ping (diagnostic)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "atlas-ping",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "b1000000-0000-4000-8000-000000000001",
+      "webhookId": "atlas-ping"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Renvoie une réponse au format attendu par Atlas, sans rien appeler.\nconst p = $json.body ?? $json;\nreturn [{ json: {\n  reply: \"PONG — le workflow répond. Agent reçu : \" + (p.agent?.slug ?? \"inconnu\"),\n  model: \"diagnostic\",\n  tokens_in: 0,\n  tokens_out: 0,\n  cost_usd: 0,\n}}];"
+      },
+      "name": "Réponse fixe",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "id": "b1000000-0000-4000-8000-000000000002"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": {}
+      },
+      "name": "Répondre",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ],
+      "id": "b1000000-0000-4000-8000-000000000003"
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Réponse fixe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Réponse fixe": {
+      "main": [
+        [
+          {
+            "node": "Répondre",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
