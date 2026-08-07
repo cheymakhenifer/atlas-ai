@@ -30,22 +30,27 @@ export default async function MarketingPage() {
         agent={agent}
       />
 
-      <AgentListCard
-        title="Campagnes"
-        isEmpty={campaigns.length === 0}
-        emptyMessage="Aucune campagne enregistrée pour cette organisation."
-      >
-        <>
-          {campaigns.map((campaign) => (
-            <ListRow
-              key={campaign.id}
-              title={campaign.name}
-              meta={campaign.summary ?? undefined}
-              trailing={<Tag tone={campaign.tone}>{campaign.status_label}</Tag>}
-            />
-          ))}
-        </>
-      </AgentListCard>
+      {/* Masqué tant qu'aucune donnée réelle n'alimente cette table :
+          un écran vide qui promet un contenu dessert le produit.
+          Réapparaît automatiquement dès qu'un connecteur l'alimente. */}
+      {campaigns.length > 0 ? (
+        <AgentListCard
+          title="Campagnes"
+          isEmpty={campaigns.length === 0}
+          emptyMessage="Aucune campagne enregistrée pour cette organisation."
+        >
+          <>
+            {campaigns.map((campaign) => (
+              <ListRow
+                key={campaign.id}
+                title={campaign.name}
+                meta={campaign.summary ?? undefined}
+                trailing={<Tag tone={campaign.tone}>{campaign.status_label}</Tag>}
+              />
+            ))}
+          </>
+        </AgentListCard>
+      ) : null}
 
 
       <AgentTaskPanel

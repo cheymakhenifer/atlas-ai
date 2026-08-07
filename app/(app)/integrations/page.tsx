@@ -24,12 +24,12 @@ export default async function IntegrationsPage() {
     <>
       <PageHeader
         title="Intégrations"
-        subtitle="Le backend qui fait tourner Atlas AI pour chaque organisation"
+        subtitle="Les services connectés à vos agents"
       />
 
       {integrations.length === 0 ? (
         <Card>
-          <EmptyState message="Aucune intégration connectée. Ajoutez-en une pour alimenter vos agents." />
+          <EmptyState message="Vos agents fonctionnent déjà via n8n. Les connecteurs directs (Gmail, Drive, Shopify, Stripe, Slack) arrivent — ils apparaîtront ici." />
         </Card>
       ) : (
         <div className="grid kpi-row" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>

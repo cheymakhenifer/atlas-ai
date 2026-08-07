@@ -31,24 +31,29 @@ export default async function AssistantPage() {
         agent={agent}
       />
 
-      <AgentListCard
-        title="Aujourd'hui"
-        isEmpty={items.length === 0}
-        emptyMessage="Rien de prévu. Connectez un agenda pour alimenter cette vue."
-      >
-        <>
-          {items.map((item) => (
-            <ListRow
-              key={item.id}
-              title={
-                item.scheduled_at ? `${formatTime(item.scheduled_at)} — ${item.title}` : item.title
-              }
-              meta={item.summary ?? undefined}
-              trailing={<Tag tone={item.tone}>{item.status_label}</Tag>}
-            />
-          ))}
-        </>
-      </AgentListCard>
+      {/* Masqué tant qu'aucune donnée réelle n'alimente cette table :
+          un écran vide qui promet un contenu dessert le produit.
+          Réapparaît automatiquement dès qu'un connecteur l'alimente. */}
+      {items.length > 0 ? (
+        <AgentListCard
+          title="Aujourd'hui"
+          isEmpty={items.length === 0}
+          emptyMessage="Rien de prévu. Connectez un agenda pour alimenter cette vue."
+        >
+          <>
+            {items.map((item) => (
+              <ListRow
+                key={item.id}
+                title={
+                  item.scheduled_at ? `${formatTime(item.scheduled_at)} — ${item.title}` : item.title
+                }
+                meta={item.summary ?? undefined}
+                trailing={<Tag tone={item.tone}>{item.status_label}</Tag>}
+              />
+            ))}
+          </>
+        </AgentListCard>
+      ) : null}
 
 
       <AgentTaskPanel

@@ -15,7 +15,7 @@ export function AgentStatusList({ agents }: AgentStatusListProps) {
     <Card>
       <SectionHead title="Statut des agents" />
       {agents.length === 0 ? (
-        <EmptyState message="Aucun agent activé. Ajoutez-les depuis les paramètres." />
+        <EmptyState message="Aucun agent installé pour cette organisation." />
       ) : (
         <div className="stack">
           {agents.map((agent) => (

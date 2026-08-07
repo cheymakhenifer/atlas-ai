@@ -1,19 +1,20 @@
 import { Card } from '@/components/ui/card';
-import { EmptyState } from '@/components/ui/empty-state';
 import type { MetricRow } from '@/types';
 
 interface KpiRowProps {
   metrics: MetricRow[];
 }
 
-/** Bandeau d'indicateurs. Les valeurs sont pré-formatées en base. */
+/**
+ * Bandeau d'indicateurs. Les valeurs sont pré-formatées en base.
+ *
+ * Rien n'est rendu tant qu'aucun indicateur n'existe : une carte « aucun
+ * indicateur configuré » occupe la meilleure place de l'écran pour ne rien
+ * dire. Le bandeau réapparaîtra quand un connecteur alimentera `metrics`.
+ */
 export function KpiRow({ metrics }: KpiRowProps) {
   if (metrics.length === 0) {
-    return (
-      <Card>
-        <EmptyState message="Aucun indicateur configuré pour cette organisation." />
-      </Card>
-    );
+    return null;
   }
 
   return (

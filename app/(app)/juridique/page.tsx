@@ -30,22 +30,27 @@ export default async function JuridiquePage() {
         agent={agent}
       />
 
-      <AgentListCard
-        title="Contrats suivis"
-        isEmpty={contracts.length === 0}
-        emptyMessage="Aucun contrat suivi. Ajoutez-en un pour lancer la veille juridique."
-      >
-        <>
-          {contracts.map((contract) => (
-            <ListRow
-              key={contract.id}
-              title={contract.title}
-              meta={contract.summary ?? undefined}
-              trailing={<Tag tone={contract.tone}>{contract.status_label}</Tag>}
-            />
-          ))}
-        </>
-      </AgentListCard>
+      {/* Masqué tant qu'aucune donnée réelle n'alimente cette table :
+          un écran vide qui promet un contenu dessert le produit.
+          Réapparaît automatiquement dès qu'un connecteur l'alimente. */}
+      {contracts.length > 0 ? (
+        <AgentListCard
+          title="Contrats suivis"
+          isEmpty={contracts.length === 0}
+          emptyMessage="Aucun contrat suivi. Ajoutez-en un pour lancer la veille juridique."
+        >
+          <>
+            {contracts.map((contract) => (
+              <ListRow
+                key={contract.id}
+                title={contract.title}
+                meta={contract.summary ?? undefined}
+                trailing={<Tag tone={contract.tone}>{contract.status_label}</Tag>}
+              />
+            ))}
+          </>
+        </AgentListCard>
+      ) : null}
 
 
       <AgentTaskPanel

@@ -30,24 +30,29 @@ export default async function CommercialPage() {
         agent={agent}
       />
 
-      <AgentListCard
-        title="Pipeline"
-        isEmpty={deals.length === 0}
-        emptyMessage="Aucune opportunité en cours. Ajoutez un lead pour démarrer."
-      >
-        <>
-          {deals.map((deal) => (
-            <ListRow
-              key={deal.id}
-              title={deal.name}
-              meta={deal.stage_label ?? undefined}
-              trailing={
-                <div className="amount">{formatAmount(deal.amount_cents, deal.currency)}</div>
-              }
-            />
-          ))}
-        </>
-      </AgentListCard>
+      {/* Masqué tant qu'aucune donnée réelle n'alimente cette table :
+          un écran vide qui promet un contenu dessert le produit.
+          Réapparaît automatiquement dès qu'un connecteur l'alimente. */}
+      {deals.length > 0 ? (
+        <AgentListCard
+          title="Pipeline"
+          isEmpty={deals.length === 0}
+          emptyMessage="Aucune opportunité en cours. Ajoutez un lead pour démarrer."
+        >
+          <>
+            {deals.map((deal) => (
+              <ListRow
+                key={deal.id}
+                title={deal.name}
+                meta={deal.stage_label ?? undefined}
+                trailing={
+                  <div className="amount">{formatAmount(deal.amount_cents, deal.currency)}</div>
+                }
+              />
+            ))}
+          </>
+        </AgentListCard>
+      ) : null}
 
 
       <AgentTaskPanel

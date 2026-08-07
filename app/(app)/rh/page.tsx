@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 
 import { AgentConversation } from '@/components/agents/agent-conversation';
 import { AgentHero } from '@/components/agents/agent-hero';
-import { AgentListCard } from '@/components/agents/agent-list-card';
 import { AgentTaskPanel } from '@/components/tasks/agent-task-panel';
 import { getAgentBySlug, getTasksForAgent } from '@/lib/queries';
 import { requireSessionContext } from '@/lib/session';
@@ -29,13 +28,6 @@ export default async function RhPage() {
     <>
       <AgentHero slug={SLUG} agent={agent} />
 
-      <AgentListCard
-        title="Suivi RH"
-        isEmpty
-        emptyMessage="Demandez au CEO de lancer un recrutement ou de préparer un contrat : le Manager RH prendra le relais."
-      >
-        <></>
-      </AgentListCard>
 
 
       <AgentTaskPanel

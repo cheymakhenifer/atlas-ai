@@ -30,22 +30,27 @@ export default async function CommandesPage() {
         agent={agent}
       />
 
-      <AgentListCard
-        title="Commandes en cours"
-        isEmpty={orders.length === 0}
-        emptyMessage="Aucune commande en cours."
-      >
-        <>
-          {orders.map((order) => (
-            <ListRow
-              key={order.id}
-              title={`${order.reference} — ${order.customer}`}
-              meta={order.summary ?? undefined}
-              trailing={<Tag tone={order.tone}>{order.status_label}</Tag>}
-            />
-          ))}
-        </>
-      </AgentListCard>
+      {/* Masqué tant qu'aucune donnée réelle n'alimente cette table :
+          un écran vide qui promet un contenu dessert le produit.
+          Réapparaît automatiquement dès qu'un connecteur l'alimente. */}
+      {orders.length > 0 ? (
+        <AgentListCard
+          title="Commandes en cours"
+          isEmpty={orders.length === 0}
+          emptyMessage="Aucune commande en cours."
+        >
+          <>
+            {orders.map((order) => (
+              <ListRow
+                key={order.id}
+                title={`${order.reference} — ${order.customer}`}
+                meta={order.summary ?? undefined}
+                trailing={<Tag tone={order.tone}>{order.status_label}</Tag>}
+              />
+            ))}
+          </>
+        </AgentListCard>
+      ) : null}
 
 
       <AgentTaskPanel

@@ -2,7 +2,6 @@ import type { Metadata } from 'next';
 
 import { AgentConversation } from '@/components/agents/agent-conversation';
 import { AgentHero } from '@/components/agents/agent-hero';
-import { AgentListCard } from '@/components/agents/agent-list-card';
 import { AgentTaskPanel } from '@/components/tasks/agent-task-panel';
 import { getAgentBySlug, getTasksForAgent } from '@/lib/queries';
 import { requireSessionContext } from '@/lib/session';
@@ -30,13 +29,6 @@ export default async function FinancePage() {
     <>
       <AgentHero slug={SLUG} agent={agent} />
 
-      <AgentListCard
-        title="Suivi financier"
-        isEmpty
-        emptyMessage="Connectez Stripe ou Shopify depuis Intégrations pour que le Manager Finance suive votre trésorerie."
-      >
-        <></>
-      </AgentListCard>
 
 
       <AgentTaskPanel

@@ -39,46 +39,49 @@ export default async function CeoPage() {
         actions={canDelegate ? <RequestSynthesisButton /> : undefined}
       />
 
-      <div className="grid two-col">
-        <AgentListCard
-          title="Décisions proposées"
-          isEmpty={decisions.length === 0}
-          emptyMessage="Aucune décision en attente d'arbitrage."
-        >
-          <>
-            {decisions.map((decision) => (
-              <ListRow
-                key={decision.id}
-                title={decision.title}
-                meta={decision.rationale ?? undefined}
-                trailing={<Tag tone={decision.tone}>{decision.status_label}</Tag>}
-              />
-            ))}
-          </>
-        </AgentListCard>
-
-        <Card>
-          <SectionHead title="Rapports des managers" />
-          {reports.length === 0 ? (
-            <EmptyState message="Aucun rapport reçu aujourd'hui." />
-          ) : (
-            <div className="stack">
-              {reports.map((report) => (
-                <div className="agent-row" key={report.id}>
-                  <Orb slug={report.agent_slug} />
-                  <div>
-                    <div className="agent-name">{report.label}</div>
-                    <div className="agent-status">Reçu à {formatTime(report.received_at)}</div>
-                  </div>
-                  <Badge variant={report.is_read ? 'live' : 'idle'}>
-                    {report.is_read ? 'Lu' : 'Non lu'}
-                  </Badge>
-                </div>
+      {/* Masqués tant qu'aucun workflow ne les alimente. */}
+      {decisions.length > 0 || reports.length > 0 ? (
+        <div className="grid two-col">
+          <AgentListCard
+            title="Décisions proposées"
+            isEmpty={decisions.length === 0}
+            emptyMessage="Aucune décision en attente d'arbitrage."
+          >
+            <>
+              {decisions.map((decision) => (
+                <ListRow
+                  key={decision.id}
+                  title={decision.title}
+                  meta={decision.rationale ?? undefined}
+                  trailing={<Tag tone={decision.tone}>{decision.status_label}</Tag>}
+                />
               ))}
-            </div>
-          )}
-        </Card>
-      </div>
+            </>
+          </AgentListCard>
+
+          <Card>
+            <SectionHead title="Rapports des managers" />
+            {reports.length === 0 ? (
+              <EmptyState message="Aucun rapport reçu aujourd'hui." />
+            ) : (
+              <div className="stack">
+                {reports.map((report) => (
+                  <div className="agent-row" key={report.id}>
+                    <Orb slug={report.agent_slug} />
+                    <div>
+                      <div className="agent-name">{report.label}</div>
+                      <div className="agent-status">Reçu à {formatTime(report.received_at)}</div>
+                    </div>
+                    <Badge variant={report.is_read ? 'live' : 'idle'}>
+                      {report.is_read ? 'Lu' : 'Non lu'}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        </div>
+      ) : null}
 
 
       <AgentTaskPanel
