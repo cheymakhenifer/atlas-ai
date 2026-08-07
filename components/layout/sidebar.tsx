@@ -1,10 +1,10 @@
-import { getAgentPresentation } from '@/lib/agents';
+import { AGENTS, AGENT_ORDER } from '@/lib/agents';
 import { navDotClassName } from '@/lib/format';
 import { AGENT_ICONS, DashboardIcon, IntegrationsIcon, SettingsIcon } from '@/components/layout/icons';
 import { NavItem } from '@/components/layout/nav-item';
 import { OrganisationSwitcher } from '@/components/layout/organisation-switcher';
 import { SidebarFooter } from '@/components/layout/sidebar-footer';
-import type { AgentRow, AgentSlug } from '@/types';
+import type { AgentRow } from '@/types';
 
 interface SidebarProps {
   /** Agents de l'organisation active, tels que stockés en base. */
@@ -12,48 +12,28 @@ interface SidebarProps {
 }
 
 /**
- * Barre latérale. La liste des agents vient de Supabase : une organisation qui
- * n'a pas activé un agent ne le voit pas apparaître.
+ * Barre latérale.
+ *
+ * L'ordre et la présentation viennent du registre `AGENT_ORDER` (source unique,
+ * alignée sur le catalogue `agent_templates`). Le nom et le statut viennent de
+ * Supabase. Un agent non encore installé reste visible avec son libellé de
+ * repli et sans pastille : l'utilisateur voit l'équipe complète dès l'entrée.
  */
 export function Sidebar({ agents }: SidebarProps) {
-  const requiredModules: AgentSlug[] = [
-    'ceo',
-    'juridique',
-    'commercial',
-    'marketing',
-    'assistant',
-    'commandes',
-  ];
+  const agentBySlug = new Map(agents.map((agent) => [agent.slug, agent]));
 
-  const sidebarEntries = [
-    ...requiredModules.map((slug) => {
-      const presentation = getAgentPresentation(slug)!;
-      const agent = agents.find((entry) => entry.slug === slug);
-      return {
-        key: slug,
-        href: presentation.href,
-        label: agent?.name ?? presentation.fallbackName,
-        dotClassName: agent ? navDotClassName(agent.status) : undefined,
-        Icon: AGENT_ICONS[presentation.slug as AgentSlug],
-      };
-    }),
-    ...agents
-      .filter(
-        (agent) =>
-          getAgentPresentation(agent.slug) !== null &&
-          !requiredModules.includes(agent.slug as AgentSlug),
-      )
-      .map((agent) => {
-        const presentation = getAgentPresentation(agent.slug)!;
-        return {
-          key: agent.id,
-          href: presentation.href,
-          label: agent.name,
-          dotClassName: navDotClassName(agent.status),
-          Icon: AGENT_ICONS[presentation.slug as AgentSlug],
-        };
-      }),
-  ];
+  const sidebarEntries = AGENT_ORDER.map((slug) => {
+    const presentation = AGENTS[slug];
+    const agent = agentBySlug.get(slug);
+
+    return {
+      key: slug,
+      href: presentation.href,
+      label: agent?.name ?? presentation.fallbackName,
+      dotClassName: agent ? navDotClassName(agent.status) : undefined,
+      Icon: AGENT_ICONS[slug],
+    };
+  });
 
   return (
     <aside className="sidebar">

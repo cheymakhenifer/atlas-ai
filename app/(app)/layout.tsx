@@ -1,6 +1,7 @@
+import { redirect } from 'next/navigation';
+
 import { OrganisationProvider } from '@/components/layout/organisation-provider';
 import { Sidebar } from '@/components/layout/sidebar';
-import { SignOutButton } from '@/components/settings/sign-out-button';
 import { getAgents } from '@/lib/queries';
 import { getSessionContext } from '@/lib/session';
 
@@ -11,21 +12,11 @@ import { getSessionContext } from '@/lib/session';
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const context = await getSessionContext();
 
+  // Compte valide mais sans organisation : on envoie créer la sienne.
+  // `/onboarding` est hors de ce groupe de routes, donc hors de ce layout :
+  // aucune boucle de redirection possible.
   if (!context) {
-    return (
-      <div className="auth-shell">
-        <div className="auth-card">
-          <div className="page-title">Aucune organisation</div>
-          <div className="page-sub">
-            Votre compte n&apos;est rattaché à aucune organisation. Demandez une invitation à un
-            administrateur Atlas AI.
-          </div>
-          <div style={{ marginTop: 18 }}>
-            <SignOutButton />
-          </div>
-        </div>
-      </div>
-    );
+    redirect('/onboarding');
   }
 
   const agents = await getAgents(context.organisation.id);

@@ -81,12 +81,13 @@ export const getSessionContext = cache(async (): Promise<SessionContext | null> 
 
 /**
  * Variante stricte pour les pages qui ne savent rien afficher sans organisation.
- * Renvoie vers le tableau de bord, qui porte l'écran d'accueil dédié.
+ * Renvoie vers l'onboarding, seul écran capable de résoudre l'absence
+ * d'organisation.
  */
 export async function requireSessionContext(): Promise<SessionContext> {
   const context = await getSessionContext();
   if (!context) {
-    redirect('/dashboard');
+    redirect('/onboarding');
   }
   return context;
 }

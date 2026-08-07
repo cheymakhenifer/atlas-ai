@@ -15,14 +15,32 @@ npm run dev
 
 1. Créer un projet sur [supabase.com](https://supabase.com).
 2. Exécuter `supabase/schema.sql` dans le SQL Editor (tables + RLS + triggers).
-3. Renseigner `NEXT_PUBLIC_SUPABASE_URL` et `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
-4. Créer un compte depuis `/login`, puis rattacher l'utilisateur à une
-   organisation (une ligne dans `memberships`).
-5. Facultatif, en développement : `supabase/seed.example.sql` remplit une
+3. Exécuter **dans l'ordre** les fichiers de `supabase/migrations/`.
+4. Renseigner `NEXT_PUBLIC_SUPABASE_URL` et `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+5. Créer un compte depuis `/login`. L'application propose alors de créer son
+   entreprise : l'organisation, le rattachement propriétaire et l'équipe des
+   huit agents sont installés en une seule opération.
+6. Facultatif, en développement : `supabase/seed.example.sql` remplit une
    organisation de démonstration pour voir l'interface avec du contenu.
 
-Tant qu'un utilisateur n'appartient à aucune organisation, l'application
-affiche un écran d'accueil dédié plutôt qu'un tableau de bord vide.
+## Migrations
+
+`supabase/schema.sql` est le socle initial (état 0000). Les évolutions vivent
+dans `supabase/migrations/`, numérotées et à appliquer dans l'ordre. Chaque
+migration est écrite pour être **rejouable** et **non destructive** : aucun
+`drop table`, aucune colonne existante modifiée, aucune personnalisation client
+écrasée.
+
+| Migration | Objet |
+| --------- | ----- |
+| `0001_agent_registry_and_organisation_creation.sql` | Catalogue global des agents (`agent_templates`), colonnes `agents.system_prompt` / `updated_at`, fonctions `create_organisation()` et `sync_organisation_agents()` |
+
+Une organisation créée **avant** la migration 0001 n'a ni Finance ni RH. Un
+administrateur de cette organisation les installe avec :
+
+```sql
+select public.sync_organisation_agents('<organisation_id>');
+```
 
 ## Arborescence
 

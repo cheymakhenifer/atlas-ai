@@ -2,6 +2,7 @@ import type {
   ActivityRow,
   AgentRow,
   AgentStatus,
+  AgentTemplateRow,
   CampaignRow,
   ChatMessageRow,
   ContractRow,
@@ -23,6 +24,7 @@ export type {
   ActivityRow,
   AgentRow,
   AgentStatus,
+  AgentTemplateRow,
   CampaignRow,
   ChatMessageRow,
   ContractRow,
@@ -59,12 +61,17 @@ export interface SessionContext {
   organisations: OrganisationMembership[];
 }
 
-/** Identifiants des agents. Le slug fait le lien base ↔ route ↔ style. */
+/**
+ * Identifiants des agents. Le slug fait le lien base ↔ route ↔ style.
+ * Doit rester aligné sur le catalogue `agent_templates` (migration 0001).
+ */
 export type AgentSlug =
   | 'ceo'
   | 'juridique'
   | 'commercial'
   | 'marketing'
+  | 'finance'
+  | 'rh'
   | 'assistant'
   | 'commandes';
 

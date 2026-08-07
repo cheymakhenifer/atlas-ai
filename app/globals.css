@@ -96,6 +96,8 @@
   .orb-marketing { background: linear-gradient(155deg, #D9576B, #F08C7A); }
   .orb-exec { background: linear-gradient(155deg, #B5790A, #E0A937); }
   .orb-orders { background: linear-gradient(155deg, #2670C4, #5FA3E8); }
+  .orb-finance { background: linear-gradient(155deg, #0F766E, #34A79B); }
+  .orb-hr { background: linear-gradient(155deg, #7C4DBE, #A98AE0); }
 
   .agent-row { display: flex; align-items: center; gap: 12px; padding: 11px 4px; border-bottom: 1px solid var(--border); }
   .agent-row:last-child { border-bottom: none; }
@@ -159,6 +161,11 @@
   .auth-field input { width: 100%; border: 1px solid var(--border); border-radius: 9px; padding: 10px 11px; font: inherit; background: #fff; }
   .auth-error { font-size: 12px; color: var(--red); background: var(--red-soft); border-radius: 8px; padding: 8px 10px; margin-top: 14px; }
   .auth-notice { font-size: 12px; color: var(--green); background: var(--green-soft); border-radius: 8px; padding: 8px 10px; margin-top: 14px; }
+
+  /* Onboarding — aperçu de l'équipe installée */
+  .onboarding-team { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--border); }
+  .onboarding-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; color: var(--text-soft); background: #F5F5F7; border-radius: 999px; padding: 5px 10px 5px 6px; }
+  .onboarding-dot { width: 12px; height: 12px; border-radius: 4px; flex-shrink: 0; }
 
   @media (max-width: 880px) {
     .shell { grid-template-columns: 1fr; }

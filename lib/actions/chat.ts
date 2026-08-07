@@ -42,7 +42,7 @@ export async function sendChatMessage(
     agent_slug: agentSlug,
     role: 'user' as const,
     content,
-  } as never);
+  });
 
   if (userMessageError) {
     return { error: "Le message utilisateur n'a pas pu être enregistré." };
@@ -96,7 +96,7 @@ export async function sendChatMessage(
     agent_slug: agentSlug,
     role: 'assistant' as const,
     content: reply,
-  } as never);
+  });
 
   if (assistantMessageError) {
     return { error: 'Le message de réponse n’a pas pu être enregistré.' };

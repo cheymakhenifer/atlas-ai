@@ -8,7 +8,21 @@
       "Bash(echo \"git: $\\(git --version || echo ABSENT\\)\")",
       "Bash(npx supabase *)",
       "Bash(git init *)",
-      "Bash(git add *)"
+      "Bash(git add *)",
+      "Bash(docker --version)",
+      "Bash(echo \"docker: $\\(docker --version || echo ABSENT\\)\")",
+      "Bash(psql --version)",
+      "Bash(echo \"psql: $\\(psql --version || echo ABSENT\\)\")",
+      "Read(//opt/homebrew/**)",
+      "Bash(node /private/tmp/claude-501/-Users-chey-Downloads-files-atlas-ai/a23c0ab7-d1e5-45df-88fb-01045d4f5735/scratchpad/check-sql.js supabase/migrations/0001_agent_registry_and_organisation_creation.sql)",
+      "Bash(echo \"EXIT=$?\")",
+      "Bash(grep -c 'prompt\\\\$' supabase/migrations/0001_agent_registry_and_organisation_creation.sql)",
+      "Bash(python3 -)",
+      "Bash(git rm *)",
+      "Bash(node -p \"['@supabase/supabase-js','@supabase/postgrest-js','@supabase/ssr'].map\\(p=>p+': '+require\\(p+'/package.json'\\).version\\).join\\('\\\\n'\\)\")",
+      "Bash(npx tsc *)",
+      "Bash(awk 'NR>=4400 && NR<=4440' node_modules/@supabase/postgrest-js/dist/index.d.mts)",
+      "Bash(grep -n \"Relation\\\\$1 extends\\\\|Relation\\\\$1 =\" node_modules/@supabase/postgrest-js/dist/index.d.mts)"
     ]
   }
 }

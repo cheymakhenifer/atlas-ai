@@ -17,40 +17,59 @@ export type MemberRole = 'owner' | 'admin' | 'member' | 'viewer';
 export type ChatRole = 'user' | 'assistant';
 export type IntegrationStatus = 'connected' | 'planned' | 'error';
 
-/** Colonnes générées par la base (id, timestamps) : optionnelles à l'insertion. */
-type Generated = 'id' | 'created_at';
+/** Colonnes toujours générées par la base : jamais requises à l'insertion. */
+type Generated = 'id' | 'created_at' | 'updated_at';
 
-type TableDef<Row, Optional extends keyof Row = Extract<Generated, keyof Row>> = {
+/**
+ * Colonnes optionnelles à l'insertion = celles générées par la base, plus
+ * celles qui portent un `default` dans le schéma (`Defaulted`).
+ *
+ * Sans ce second paramètre, TypeScript exigeait toutes les colonnes à
+ * l'insertion — y compris celles que Postgres remplit seul (`status`, `tone`,
+ * `position`…). Chaque écriture devait alors être castée `as never`, ce qui
+ * désactivait la vérification de type sur 100 % des écritures de l'application.
+ */
+type TableDef<Row, Defaulted extends keyof Row = never> = {
   Row: Row;
-  Insert: Omit<Row, Optional> & Partial<Pick<Row, Optional>>;
+  Insert: Omit<Row, Extract<Generated, keyof Row> | Defaulted> &
+    Partial<Pick<Row, Extract<Generated, keyof Row> | Defaulted>>;
   Update: Partial<Row>;
+  /**
+   * Requis par le contrat `GenericTable` de `supabase-js`. Sans cette clé, le
+   * schéma entier ne satisfait plus `GenericSchema` : le client retombe
+   * silencieusement sur `never` pour toutes les écritures — c'est ce qui
+   * imposait un `as never` sur chaque insert dans la version précédente.
+   * Vide ici : les jointures sont faites explicitement, jamais via l'imbrication
+   * automatique de PostgREST.
+   */
+  Relationships: [];
 };
 
-export interface OrganisationRow {
+export type OrganisationRow = {
   id: string;
   name: string;
   slug: string;
   created_at: string;
-}
+};
 
-export interface ProfileRow {
+export type ProfileRow = {
   /** Égal à auth.users.id */
   id: string;
   full_name: string | null;
   job_title: string | null;
   avatar_url: string | null;
   created_at: string;
-}
+};
 
-export interface MembershipRow {
+export type MembershipRow = {
   id: string;
   organisation_id: string;
   user_id: string;
   role: MemberRole;
   created_at: string;
-}
+};
 
-export interface AgentRow {
+export type AgentRow = {
   id: string;
   organisation_id: string;
   /** Identifiant stable utilisé par le routing et la config d'affichage. */
@@ -60,10 +79,33 @@ export interface AgentRow {
   status: AgentStatus;
   status_label: string | null;
   position: number;
+  /**
+   * Prompt système propre à ce client, copié du catalogue à l'installation.
+   * Permet d'ajuster un agent pour une organisation sans toucher au template
+   * global, et rend les prompts administrables sans redéploiement.
+   */
+  system_prompt: string | null;
   created_at: string;
-}
+  updated_at: string;
+};
 
-export interface MetricRow {
+/**
+ * Catalogue global des agents disponibles (non cloisonné par organisation).
+ * Source de vérité dont dérive l'équipe installée chez chaque client.
+ */
+export type AgentTemplateRow = {
+  slug: string;
+  name: string;
+  description: string | null;
+  system_prompt: string;
+  /** Installé automatiquement à la création d'une organisation. */
+  is_default: boolean;
+  position: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type MetricRow = {
   id: string;
   organisation_id: string;
   key: string;
@@ -73,9 +115,9 @@ export interface MetricRow {
   delta_direction: DeltaDirection;
   position: number;
   created_at: string;
-}
+};
 
-export interface ActivityRow {
+export type ActivityRow = {
   id: string;
   organisation_id: string;
   agent_slug: string | null;
@@ -83,9 +125,9 @@ export interface ActivityRow {
   message: string;
   tone: TagTone;
   created_at: string;
-}
+};
 
-export interface DecisionRow {
+export type DecisionRow = {
   id: string;
   organisation_id: string;
   title: string;
@@ -93,9 +135,9 @@ export interface DecisionRow {
   status_label: string;
   tone: TagTone;
   created_at: string;
-}
+};
 
-export interface ManagerReportRow {
+export type ManagerReportRow = {
   id: string;
   organisation_id: string;
   agent_slug: string;
@@ -103,9 +145,9 @@ export interface ManagerReportRow {
   received_at: string;
   is_read: boolean;
   created_at: string;
-}
+};
 
-export interface ContractRow {
+export type ContractRow = {
   id: string;
   organisation_id: string;
   title: string;
@@ -114,9 +156,9 @@ export interface ContractRow {
   tone: TagTone;
   due_at: string | null;
   created_at: string;
-}
+};
 
-export interface DealRow {
+export type DealRow = {
   id: string;
   organisation_id: string;
   name: string;
@@ -125,9 +167,9 @@ export interface DealRow {
   amount_cents: number;
   currency: string;
   created_at: string;
-}
+};
 
-export interface CampaignRow {
+export type CampaignRow = {
   id: string;
   organisation_id: string;
   name: string;
@@ -135,9 +177,9 @@ export interface CampaignRow {
   status_label: string;
   tone: TagTone;
   created_at: string;
-}
+};
 
-export interface OrderRow {
+export type OrderRow = {
   id: string;
   organisation_id: string;
   reference: string;
@@ -146,9 +188,9 @@ export interface OrderRow {
   status_label: string;
   tone: TagTone;
   created_at: string;
-}
+};
 
-export interface ExecutiveItemRow {
+export type ExecutiveItemRow = {
   id: string;
   organisation_id: string;
   title: string;
@@ -157,9 +199,9 @@ export interface ExecutiveItemRow {
   tone: TagTone;
   scheduled_at: string | null;
   created_at: string;
-}
+};
 
-export interface IntegrationRow {
+export type IntegrationRow = {
   id: string;
   organisation_id: string;
   name: string;
@@ -167,9 +209,9 @@ export interface IntegrationRow {
   status: IntegrationStatus;
   status_label: string;
   created_at: string;
-}
+};
 
-export interface ChatMessageRow {
+export type ChatMessageRow = {
   id: string;
   organisation_id: string;
   user_id: string;
@@ -177,25 +219,37 @@ export interface ChatMessageRow {
   role: ChatRole;
   content: string;
   created_at: string;
-}
+};
 
-export interface Database {
+/**
+ * Le second paramètre de `TableDef` liste les colonnes qui portent un `default`
+ * en base : elles deviennent optionnelles à l'insertion. Cette liste doit
+ * rester alignée sur `schema.sql` et les migrations.
+ */
+export type Database = {
   public: {
     Tables: {
       organisations: TableDef<OrganisationRow>;
-      profiles: TableDef<ProfileRow, 'created_at' | 'full_name' | 'job_title' | 'avatar_url'>;
-      memberships: TableDef<MembershipRow>;
-      agents: TableDef<AgentRow>;
-      metrics: TableDef<MetricRow>;
-      activities: TableDef<ActivityRow>;
-      decisions: TableDef<DecisionRow>;
-      manager_reports: TableDef<ManagerReportRow>;
-      contracts: TableDef<ContractRow>;
-      deals: TableDef<DealRow>;
-      campaigns: TableDef<CampaignRow>;
-      orders: TableDef<OrderRow>;
-      executive_items: TableDef<ExecutiveItemRow>;
-      integrations: TableDef<IntegrationRow>;
+      profiles: TableDef<ProfileRow, 'full_name' | 'job_title' | 'avatar_url'>;
+      memberships: TableDef<MembershipRow, 'role'>;
+      agent_templates: TableDef<
+        AgentTemplateRow,
+        'description' | 'system_prompt' | 'is_default' | 'position'
+      >;
+      agents: TableDef<
+        AgentRow,
+        'description' | 'status' | 'status_label' | 'position' | 'system_prompt'
+      >;
+      metrics: TableDef<MetricRow, 'delta_label' | 'delta_direction' | 'position'>;
+      activities: TableDef<ActivityRow, 'agent_slug' | 'tone'>;
+      decisions: TableDef<DecisionRow, 'rationale' | 'tone'>;
+      manager_reports: TableDef<ManagerReportRow, 'received_at' | 'is_read'>;
+      contracts: TableDef<ContractRow, 'summary' | 'tone' | 'due_at'>;
+      deals: TableDef<DealRow, 'stage_label' | 'amount_cents' | 'currency'>;
+      campaigns: TableDef<CampaignRow, 'summary' | 'tone'>;
+      orders: TableDef<OrderRow, 'summary' | 'tone'>;
+      executive_items: TableDef<ExecutiveItemRow, 'summary' | 'tone' | 'scheduled_at'>;
+      integrations: TableDef<IntegrationRow, 'description' | 'status'>;
       chat_messages: TableDef<ChatMessageRow>;
     };
     Views: Record<string, never>;
@@ -204,12 +258,29 @@ export interface Database {
         Args: Record<string, never>;
         Returns: string[];
       };
+      is_organisation_admin: {
+        Args: { target_organisation: string };
+        Returns: boolean;
+      };
+      /** Porte unique de création d'organisation. Renvoie l'identifiant créé. */
+      create_organisation: {
+        Args: { p_name: string; p_slug?: string | null };
+        Returns: string;
+      };
+      /** Installe les agents du catalogue absents d'une organisation existante. */
+      sync_organisation_agents: {
+        Args: { p_organisation_id: string };
+        Returns: number;
+      };
     };
     Enums: {
       agent_status: AgentStatus;
       member_role: MemberRole;
       tag_tone: TagTone;
+      delta_direction: DeltaDirection;
+      integration_status: IntegrationStatus;
+      chat_role: ChatRole;
     };
     CompositeTypes: Record<string, never>;
   };
-}
+};

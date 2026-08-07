@@ -37,6 +37,20 @@ export const AGENTS: Record<AgentSlug, AgentPresentation> = {
     initials: 'MM',
     orbClassName: 'orb-marketing',
   },
+  finance: {
+    slug: 'finance',
+    href: '/finance',
+    fallbackName: 'Manager Finance',
+    initials: 'MF',
+    orbClassName: 'orb-finance',
+  },
+  rh: {
+    slug: 'rh',
+    href: '/rh',
+    fallbackName: 'Manager RH',
+    initials: 'RH',
+    orbClassName: 'orb-hr',
+  },
   assistant: {
     slug: 'assistant',
     href: '/assistant',
@@ -53,12 +67,18 @@ export const AGENTS: Record<AgentSlug, AgentPresentation> = {
   },
 };
 
-/** Ordre d'affichage dans la barre latérale. */
+/**
+ * Ordre d'affichage dans la barre latérale.
+ * Aligné sur `agent_templates.position` (migration 0001) : le CEO en premier,
+ * puis les managers métier, puis l'assistant et les commandes.
+ */
 export const AGENT_ORDER: AgentSlug[] = [
   'ceo',
   'juridique',
   'commercial',
   'marketing',
+  'finance',
+  'rh',
   'assistant',
   'commandes',
 ];

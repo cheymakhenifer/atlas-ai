@@ -49,6 +49,24 @@ export function MarketingIcon(props: IconProps) {
   );
 }
 
+export function FinanceIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} {...props}>
+      <path d="M12 2v20M17 6.5C17 4.6 14.8 3.5 12 3.5S7 4.6 7 6.5s2.2 3 5 3.5 5 1.6 5 3.5-2.2 3-5 3-5-1.1-5-3" />
+    </svg>
+  );
+}
+
+export function HrIcon(props: IconProps) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} {...props}>
+      <circle cx="9" cy="8" r="3.4" />
+      <path d="M2.5 20c0-3.4 3-5.2 6.5-5.2s6.5 1.8 6.5 5.2" />
+      <path d="M17 4.6a3.4 3.4 0 0 1 0 6.6M18.6 14.9c1.7.7 2.9 2.1 2.9 4.1" />
+    </svg>
+  );
+}
+
 export function ExecIcon(props: IconProps) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} {...props}>
@@ -91,6 +109,8 @@ export const AGENT_ICONS: Record<AgentSlug, (props: IconProps) => JSX.Element> =
   juridique: LegalIcon,
   commercial: SalesIcon,
   marketing: MarketingIcon,
+  finance: FinanceIcon,
+  rh: HrIcon,
   assistant: ExecIcon,
   commandes: OrdersIcon,
 };

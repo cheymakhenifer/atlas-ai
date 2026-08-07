@@ -31,7 +31,7 @@ export async function updateProfile(
     id: user.id,
     full_name: fullName || null,
     job_title: jobTitle || null,
-  } as never);
+  });
 
   if (error) {
     return { error: 'Enregistrement impossible. Réessayez.' };
