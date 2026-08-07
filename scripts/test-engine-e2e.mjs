@@ -63,9 +63,11 @@ if (missing.length) {
 
 let passed = 0;
 let failed = 0;
+let skipped = 0;
 const GREEN = '\x1b[32m';
 const RED = '\x1b[31m';
 const DIM = '\x1b[2m';
+const YELLOW = '\x1b[33m';
 const OFF = '\x1b[0m';
 
 function check(label, condition, detail = '') {
@@ -80,6 +82,12 @@ function check(label, condition, detail = '') {
 
 function section(title) {
   console.log(`\n${title}`);
+}
+
+/** Section non exécutable : signalée explicitement, jamais comptée en réussite. */
+function skip(title, reason) {
+  skipped++;
+  console.log(`  ${YELLOW}IGNORE${OFF} ${title}\n        ${DIM}${reason}${OFF}`);
 }
 
 // --- Clients HTTP -----------------------------------------------------------
@@ -495,6 +503,101 @@ async function main() {
     check('tâche passée à done', decided?.status === 'done', decided?.status);
     check('validateur enregistré', decided?.validated_by === userId);
   }
+
+  // 9. Mémoire persistante (migration 0006)
+  section('9. MÉMOIRE PERSISTANTE');
+
+  const memoryProbe = await db('agent_memories?select=id&limit=1');
+  if (memoryProbe.status === 404) {
+    skip(
+      'mémoire des agents',
+      'migration 0006 non appliquée — lancez : npm run db:migrate',
+    );
+  } else {
+    const [runMem] = await (
+      await db('agent_runs', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: { organisation_id: organisationId, agent_slug: 'ceo', status: 'running' },
+      })
+    ).json();
+    runIds.push(runMem.id);
+
+    const fact = 'Delta Fret represente 38 % du chiffre d affaires.';
+    const remembered = await webhook({
+      event: 'memory.remember',
+      event_id: `mem-${Date.now()}`,
+      run_id: runMem.id,
+      content: fact,
+      kind: 'fact',
+      scope: 'organisation',
+      importance: 5,
+    });
+    check('webhook accepte memory.remember', remembered.ok, `HTTP ${remembered.status}`);
+
+    const memories = await (
+      await db(`agent_memories?organisation_id=eq.${organisationId}&select=*`)
+    ).json();
+    check('souvenir enregistré', memories?.length === 1, `reçu ${memories?.length}`);
+    check('contenu conforme', memories?.[0]?.content === fact);
+    check('importance conservée', memories?.[0]?.importance === 5);
+    check('portée organisation', memories?.[0]?.scope === 'organisation');
+
+    // Déduplication : la même information, écrite différemment.
+    const again = await webhook({
+      event: 'memory.remember',
+      event_id: `mem-dup-${Date.now()}`,
+      run_id: runMem.id,
+      content: '  DELTA FRET   represente 38 %   du chiffre d affaires.  ',
+      importance: 3,
+    });
+    check('réapprentissage accepté', again.ok, `HTTP ${again.status}`);
+
+    const afterDup = await (
+      await db(`agent_memories?organisation_id=eq.${organisationId}&select=importance`)
+    ).json();
+    check('aucun doublon (casse et espaces normalisés)', afterDup?.length === 1, `reçu ${afterDup?.length}`);
+    check(
+      'importance conservée au maximum, jamais abaissée',
+      afterDup?.[0]?.importance === 5,
+      String(afterDup?.[0]?.importance),
+    );
+
+    // recall() : ce que le moteur injecte dans le contexte.
+    const recalled = await (
+      await fetch(`${SUPABASE_URL}/rest/v1/rpc/recall`, {
+        method: 'POST',
+        headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_organisation_id: organisationId, p_agent_slug: 'ceo' }),
+      })
+    ).json();
+    check('recall renvoie le souvenir', Array.isArray(recalled) && recalled.length === 1);
+
+    // Le dirigeant peut oublier, via sa propre session (RLS).
+    const forgotten = await fetch(
+      `${SUPABASE_URL}/rest/v1/agent_memories?id=eq.${memories[0].id}`,
+      { method: 'DELETE', headers: { apikey: ANON_KEY, Authorization: `Bearer ${userJwt}` } },
+    );
+    check('le dirigeant peut oublier un souvenir', forgotten.ok, `HTTP ${forgotten.status}`);
+
+    const remaining = await (
+      await db(`agent_memories?organisation_id=eq.${organisationId}&select=id`)
+    ).json();
+    check('souvenir effectivement supprimé', remaining?.length === 0, `reste ${remaining?.length}`);
+  }
+
+  // 10. Consommation
+  section('10. CONSOMMATION');
+  const usageRuns = await (
+    await db(`agent_runs?organisation_id=eq.${organisationId}&select=tokens_in,cost_usd`)
+  ).json();
+  const totalCost = usageRuns.reduce((sum, r) => sum + Number(r.cost_usd ?? 0), 0);
+  check(
+    'coûts agrégeables depuis agent_runs',
+    Array.isArray(usageRuns) && usageRuns.length > 0 && totalCost > 0,
+    `${usageRuns.length} exécutions, total ${totalCost}`,
+  );
+
 }
 
 try {
@@ -505,6 +608,10 @@ try {
 } finally {
   await cleanup();
   console.log(`\n${'—'.repeat(52)}`);
-  console.log(`  Réussis : ${passed}    Échoués : ${failed}\n`);
+  console.log(
+    `  Réussis : ${passed}    Échoués : ${failed}` +
+      (skipped ? `    Ignorés : ${skipped}` : '') +
+      '\n',
+  );
   process.exit(failed === 0 ? 0 : 1);
 }

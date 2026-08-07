@@ -142,3 +142,20 @@ export function taskStatusTone(status: TaskStatus): TagTone {
       return 'neutral';
   }
 }
+
+/** Coût en dollars, avec la précision utile aux petits montants. */
+export function formatUsd(amount: number): string {
+  return new Intl.NumberFormat('fr-FR', {
+    style: 'currency',
+    currency: 'USD',
+    minimumFractionDigits: amount > 0 && amount < 1 ? 3 : 2,
+    maximumFractionDigits: amount > 0 && amount < 1 ? 3 : 2,
+  }).format(amount);
+}
+
+/** Grands nombres abrégés : « 1,2 M », « 348 k ». */
+export function formatCompact(value: number): string {
+  return new Intl.NumberFormat('fr-FR', { notation: 'compact', maximumFractionDigits: 1 }).format(
+    value,
+  );
+}

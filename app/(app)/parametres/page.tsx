@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 
 import { MembersCard } from '@/components/settings/members-card';
 import { MemoryCard } from '@/components/settings/memory-card';
+import { UsageCard } from '@/components/settings/usage-card';
 import { ProfileForm } from '@/components/settings/profile-form';
 import { SignOutButton } from '@/components/settings/sign-out-button';
 import { Card } from '@/components/ui/card';
@@ -9,16 +10,17 @@ import { ListRow } from '@/components/ui/list-row';
 import { PageHeader } from '@/components/ui/page-header';
 import { SectionHead } from '@/components/ui/section-head';
 import { Tag } from '@/components/ui/tag';
-import { getMemories, getOrganisationMembers } from '@/lib/queries';
+import { getMemories, getMonthlyUsage, getOrganisationMembers } from '@/lib/queries';
 import { requireSessionContext } from '@/lib/session';
 
 export const metadata: Metadata = { title: 'Paramètres — Atlas AI' };
 
 export default async function ParametresPage() {
   const { organisation, organisations, profile, email, role } = await requireSessionContext();
-  const [members, memories] = await Promise.all([
+  const [members, memories, usage] = await Promise.all([
     getOrganisationMembers(organisation.id),
     getMemories(organisation.id),
+    getMonthlyUsage(organisation.id),
   ]);
   const canForget = role === 'owner' || role === 'admin';
 
@@ -54,6 +56,16 @@ export default async function ParametresPage() {
                 trailing={<Tag tone="neutral">{entry.role}</Tag>}
               />
             ))}
+        </Card>
+      </div>
+
+      <div style={{ marginTop: 14 }}>
+        <Card>
+          <SectionHead
+            title="Consommation du mois"
+            aside={<span className="list-meta">Coût réel de vos agents</span>}
+          />
+          <UsageCard usage={usage} />
         </Card>
       </div>
 

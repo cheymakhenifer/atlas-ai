@@ -6,3 +6,4 @@ export * from './memory';
 export * from './organisations';
 export * from './runs';
 export * from './tasks';
+export * from './usage';
