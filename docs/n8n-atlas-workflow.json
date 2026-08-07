@@ -144,7 +144,7 @@
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify($json) }}",
+        "responseBody": "={{ $json }}",
         "options": {}
       },
       "name": "Répondre à Atlas",
@@ -198,7 +198,7 @@
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ ok: false }) }}",
+        "responseBody": "={{ { ok: false } }}",
         "options": {
           "responseCode": 200
         }
@@ -390,7 +390,7 @@
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ ok: true }) }}",
+        "responseBody": "={{ { ok: true } }}",
         "options": {}
       },
       "name": "Répondre (document)",
@@ -444,7 +444,7 @@
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ ok: false }) }}",
+        "responseBody": "={{ { ok: false } }}",
         "options": {}
       },
       "name": "Répondre (document en échec)",
@@ -459,7 +459,7 @@
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify({ ok: false, error: \"Événement non géré\" }) }}",
+        "responseBody": "={{ { ok: false, error: \"Événement non géré\" } }}",
         "options": {
           "responseCode": 400
         }

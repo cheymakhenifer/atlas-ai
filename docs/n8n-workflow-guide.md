@@ -183,6 +183,29 @@ npm run test:e2e
 Puis, dans l'interface : écrivez au CEO. Si la réponse arrive et que la page
 **Paramètres → Consommation** affiche un coût non nul, tout est branché.
 
+### Le workflow répond 200 avec un corps VIDE
+
+Observé lors du premier import réel. Atlas interprète alors la réponse comme un
+accusé de réception asynchrone, garde l'exécution ouverte, et attend un rappel
+qui n'arrive jamais. La tâche reste « en cours », l'utilisateur ne voit rien.
+
+Depuis Atlas, ouvrez la table `agent_runs` : la colonne `output` conserve
+désormais le statut HTTP et le corps reçu, avec la mention
+`asynchrone_presume`. C'est le point de départ du diagnostic.
+
+Côté n8n, ouvrez **Executions** et regardez le dernier passage. Trois causes,
+par ordre de fréquence :
+
+1. **Les credentials ne sont pas rattachés.** Le nœud `Appel OpenAI` échoue,
+   la branche d'erreur échoue à son tour sur `Signaler l'échec à Atlas` (même
+   problème de credential), et plus aucun `Respond to Webhook` n'est atteint.
+   → Vérifiez les 4 nœuds listés au §2b.
+2. **Le workflow n'est pas activé** (bascule *Active* en haut à droite). Un
+   workflow inactif répond mais n'exécute pas la chaîne.
+3. **L'expression de réponse.** `Respond with: JSON` attend un **objet**, pas
+   une chaîne : `={{ $json }}` et non `={{ JSON.stringify($json) }}`.
+   Corrigé dans le fichier livré.
+
 ### Symptômes courants
 
 | Symptôme | Cause probable |

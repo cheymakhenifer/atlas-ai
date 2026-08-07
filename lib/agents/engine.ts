@@ -361,6 +361,26 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
 
   const reply = asText(immediate?.reply);
   if (!reply) {
+    // Mode asynchrone présumé : on attend le rappel. On CONSERVE néanmoins ce
+    // que n8n a renvoyé, sinon un workflow qui répond 200 sans `reply` — parce
+    // qu'un nœud a échoué, ou qu'aucun « Respond to Webhook » n'est atteint —
+    // laisse l'exécution ouverte sans la moindre trace de la cause. C'est
+    // exactement le scénario qui a demandé de sonder n8n à la main.
+    await admin
+      .from('agent_runs')
+      .update({
+        output: {
+          mode: 'asynchrone_presume',
+          http_status: response.status,
+          body: immediate ?? null,
+          note:
+            immediate === null
+              ? 'n8n a répondu sans corps JSON exploitable'
+              : 'réponse reçue mais sans champ « reply »',
+        },
+      })
+      .eq('id', run.id);
+
     return { runId: run.id };
   }
 
