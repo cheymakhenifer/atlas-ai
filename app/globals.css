@@ -131,6 +131,10 @@
 
   .empty-hint { font-size: 12px; color: var(--text-faint); padding: 20px 4px; text-align: center; }
 
+  /* Décision du dirigeant sur une tâche */
+  .task-actions { display: flex; gap: 6px; margin-left: auto; flex-shrink: 0; }
+  .task-actions .btn { padding: 6px 11px; font-size: 12px; }
+
   .panel-hero { display: flex; align-items: center; gap: 14px; margin-bottom: 18px; }
   .hero-orb { width: 52px; height: 52px; border-radius: 15px; }
   .hero-title { font-size: 17px; font-weight: 650; }

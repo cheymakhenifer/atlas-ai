@@ -1,9 +1,10 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
+import { delegateTask } from '@/lib/agents/delegation';
 import { serverEnv } from '@/lib/env.server';
 import { safeEqual, verifySignature } from '@/lib/agents/signature';
 import { createAdminClient } from '@/lib/supabase/admin';
-import type { AgentStatus, TagTone } from '@/types';
+import type { AgentStatus, TagTone, TaskPriority, TaskStatus } from '@/types';
 
 /**
  * Webhook entrant : le canal par lequel n8n écrit dans Atlas.
@@ -28,6 +29,15 @@ export const dynamic = 'force-dynamic';
 
 const AGENT_STATUSES: readonly AgentStatus[] = ['active', 'idle', 'attention'];
 const TAG_TONES: readonly TagTone[] = ['red', 'amber', 'green', 'blue', 'neutral'];
+const TASK_PRIORITIES: readonly TaskPriority[] = ['low', 'normal', 'high', 'urgent'];
+const TASK_STATUSES: readonly TaskStatus[] = [
+  'todo',
+  'in_progress',
+  'waiting_validation',
+  'done',
+  'failed',
+  'cancelled',
+];
 
 type Payload = Record<string, unknown>;
 
@@ -51,8 +61,20 @@ function tone(payload: Payload, key: string): TagTone {
   return TAG_TONES.includes(value as TagTone) ? (value as TagTone) : 'blue';
 }
 
-function fail(status: number, message: string) {
-  return NextResponse.json({ ok: false, error: message }, { status });
+/** Priorité de tâche, repliée sur « normal » si absente ou invalide. */
+function priority(payload: Payload, key: string): TaskPriority {
+  const value = payload[key];
+  return TASK_PRIORITIES.includes(value as TaskPriority) ? (value as TaskPriority) : 'normal';
+}
+
+/** Statut de tâche. `null` laisse la base conserver le statut courant. */
+function status(payload: Payload, key: string): TaskStatus | null {
+  const value = payload[key];
+  return TASK_STATUSES.includes(value as TaskStatus) ? (value as TaskStatus) : null;
+}
+
+function fail(statusCode: number, message: string) {
+  return NextResponse.json({ ok: false, error: message }, { status: statusCode });
 }
 
 /** Jeton porteur + signature facultative. */
@@ -264,6 +286,84 @@ async function handleEvent(
 
       if (error) return fail(500, error.message);
       return NextResponse.json({ ok: true });
+    }
+
+    /**
+     * Le CEO crée une tâche et la confie à un manager.
+     *
+     * Si `assigned_agent` est renseigné, Atlas déclenche ce manager
+     * immédiatement : c'est la délégation automatique. Le dirigeant n'a rien
+     * à faire, et n8n n'a pas à orchestrer quoi que ce soit.
+     */
+    case 'task.create': {
+      const title = text(payload, 'title');
+      if (!title) return fail(400, 'Champ « title » manquant.');
+
+      let organisationId = text(payload, 'organisation_id');
+      let createdByAgent = text(payload, 'created_by_agent');
+
+      if (runId) {
+        const { data: run } = await admin
+          .from('agent_runs')
+          .select('organisation_id, agent_slug')
+          .eq('id', runId)
+          .maybeSingle();
+
+        if (!run) return fail(404, 'Exécution introuvable.');
+        organisationId = run.organisation_id;
+        createdByAgent = createdByAgent ?? run.agent_slug;
+      }
+
+      if (!organisationId) {
+        return fail(400, 'Champ « organisation_id » requis.');
+      }
+
+      const { data: task, error } = await admin.rpc('create_agent_task', {
+        p_organisation_id: organisationId,
+        p_title: title,
+        p_description: text(payload, 'description'),
+        p_assigned_agent: text(payload, 'assigned_agent'),
+        p_created_by_agent: createdByAgent,
+        p_priority: priority(payload, 'priority'),
+        p_requires_validation: payload.requires_validation === true,
+        p_parent_task_id: text(payload, 'parent_task_id'),
+        p_run_id: runId,
+        p_due_at: text(payload, 'due_at'),
+      });
+
+      if (error || !task) {
+        // Les garde-fous anti-boucle remontent ici : profondeur dépassée,
+        // auto-assignation, trop de tâches ouvertes.
+        return fail(422, error?.message ?? "La tâche n'a pas pu être créée.");
+      }
+
+      const delegation = payload.auto_delegate === false ? null : await delegateTask(task);
+
+      return NextResponse.json({
+        ok: true,
+        task_id: task.id,
+        delegated: delegation?.dispatched ?? false,
+        ...(delegation?.error ? { delegation_error: delegation.error } : {}),
+      });
+    }
+
+    /** Avancement ou résultat d'une tâche. */
+    case 'task.update': {
+      const taskId = text(payload, 'task_id');
+      if (!taskId) return fail(400, 'Champ « task_id » manquant.');
+
+      const { data: task, error } = await admin.rpc('update_agent_task', {
+        p_task_id: taskId,
+        p_status: status(payload, 'status'),
+        p_result: text(payload, 'result'),
+        p_assigned_agent: text(payload, 'assigned_agent'),
+      });
+
+      if (error) {
+        return fail(error.message === 'TASK_NOT_FOUND' ? 404 : 422, error.message);
+      }
+
+      return NextResponse.json({ ok: true, status: task?.status });
     }
 
     default:

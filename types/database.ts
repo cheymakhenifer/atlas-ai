@@ -258,6 +258,53 @@ export type AgentRunRow = {
   updated_at: string;
 };
 
+/** Cycle de vie d'une tâche. */
+export type TaskStatus =
+  | 'todo'
+  | 'in_progress'
+  | 'waiting_validation'
+  | 'done'
+  | 'failed'
+  | 'cancelled';
+
+export type TaskPriority = 'low' | 'normal' | 'high' | 'urgent';
+
+/** Statuts pour lesquels la tâche est encore du travail en cours. */
+export const OPEN_TASK_STATUSES = ['todo', 'in_progress', 'waiting_validation'] as const;
+
+/**
+ * Unité de travail déléguée.
+ *
+ * C'est le support de la délégation : le CEO crée une tâche et l'assigne à un
+ * manager, qu'Atlas déclenche automatiquement. Sans cette table, un agent peut
+ * répondre mais ne peut pas faire agir un autre agent.
+ */
+export type TaskRow = {
+  id: string;
+  organisation_id: string;
+  title: string;
+  description: string | null;
+  status: TaskStatus;
+  priority: TaskPriority;
+  /** Agent à l'origine. Exclusif avec `created_by_user`. */
+  created_by_agent: string | null;
+  created_by_user: string | null;
+  /** Manager en charge. Null si la tâche n'est pas encore attribuée. */
+  assigned_agent: string | null;
+  requires_validation: boolean;
+  validated_at: string | null;
+  validated_by: string | null;
+  /** Ce que l'agent a produit. */
+  result: string | null;
+  parent_task_id: string | null;
+  /** Profondeur dans la chaîne de délégation. Plafonnée à 3 en base. */
+  depth: number;
+  run_id: string | null;
+  due_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 /** Déduplication des webhooks entrants (n8n réessaie en cas d'échec réseau). */
 export type WebhookEventRow = {
   event_id: string;
@@ -313,6 +360,23 @@ export type Database = {
         | 'finished_at'
       >;
       webhook_events: TableDef<WebhookEventRow, 'source' | 'organisation_id' | 'received_at'>;
+      tasks: TableDef<
+        TaskRow,
+        | 'description'
+        | 'status'
+        | 'priority'
+        | 'created_by_agent'
+        | 'created_by_user'
+        | 'assigned_agent'
+        | 'requires_validation'
+        | 'validated_at'
+        | 'validated_by'
+        | 'result'
+        | 'parent_task_id'
+        | 'depth'
+        | 'run_id'
+        | 'due_at'
+      >;
     };
     Views: Record<string, never>;
     Functions: {
@@ -361,6 +425,38 @@ export type Database = {
       expire_stale_agent_runs: {
         Args: { p_organisation_id: string; p_older_than?: string };
         Returns: number;
+      };
+      /** Crée une tâche déléguée, garde-fous compris. Réservée au service_role. */
+      create_agent_task: {
+        Args: {
+          p_organisation_id: string;
+          p_title: string;
+          p_description?: string | null;
+          p_assigned_agent?: string | null;
+          p_created_by_agent?: string | null;
+          p_created_by_user?: string | null;
+          p_priority?: TaskPriority;
+          p_requires_validation?: boolean;
+          p_parent_task_id?: string | null;
+          p_run_id?: string | null;
+          p_due_at?: string | null;
+        };
+        Returns: TaskRow;
+      };
+      /** Met à jour l'avancement d'une tâche. Réservée au service_role. */
+      update_agent_task: {
+        Args: {
+          p_task_id: string;
+          p_status?: TaskStatus | null;
+          p_result?: string | null;
+          p_assigned_agent?: string | null;
+        };
+        Returns: TaskRow;
+      };
+      /** Décision du dirigeant sur une tâche en attente de validation. */
+      decide_task: {
+        Args: { p_task_id: string; p_approve: boolean };
+        Returns: TaskRow;
       };
     };
     Enums: {

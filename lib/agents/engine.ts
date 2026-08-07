@@ -50,6 +50,20 @@ export interface DispatchInput {
    * question en double, ce qui dégrade sa réponse et gonfle les tokens.
    */
   excludeMessageId?: string;
+  /**
+   * Tâche à l'origine de ce tour (délégation).
+   *
+   * Quand elle est renseignée, la réponse de l'agent n'est pas un message de
+   * conversation mais le RÉSULTAT de la tâche : c'est ce qui permet au
+   * dirigeant de ne parler qu'au CEO pendant que les managers travaillent.
+   */
+  task?: {
+    id: string;
+    title: string;
+    description: string | null;
+    priority: string;
+    due_at: string | null;
+  };
 }
 
 export interface DispatchResult {
@@ -98,6 +112,7 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
     requestedBy,
     trigger = 'chat',
     excludeMessageId,
+    task,
   } = input;
 
   const webhookUrl = resolveAgentWebhookUrl(agentSlug);
@@ -158,7 +173,7 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
       trigger,
       status: 'running',
       requested_by: requestedBy,
-      input: { message, history_size: history.length },
+      input: { message, history_size: history.length, task_id: task?.id ?? null },
       started_at: new Date().toISOString(),
     })
     .select('id')
@@ -187,6 +202,9 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
     user: { id: requestedBy },
     message,
     history,
+    // Présent uniquement pour une délégation : l'agent sait qu'il exécute une
+    // tâche et non qu'il répond à une conversation.
+    task: task ?? null,
     // n8n rappelle cette adresse en mode asynchrone. Le secret n'est pas
     // transmis : n8n le détient de son côté.
     callback_url: `${env.siteUrl.replace(/\/$/, '')}/api/webhooks/n8n`,
@@ -214,12 +232,18 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
         : "Le workflow n8n est injoignable.";
 
     await admin.rpc('fail_agent_run', { p_run_id: run.id, p_error: reason });
+    if (task) {
+      await admin.rpc('update_agent_task', { p_task_id: task.id, p_status: 'failed', p_result: reason });
+    }
     return { runId: run.id, error: reason };
   }
 
   if (!response.ok) {
     const reason = `Le workflow n8n a répondu ${response.status}.`;
     await admin.rpc('fail_agent_run', { p_run_id: run.id, p_error: reason });
+    if (task) {
+      await admin.rpc('update_agent_task', { p_task_id: task.id, p_status: 'failed', p_result: reason });
+    }
     return { runId: run.id, error: reason };
   }
 
@@ -256,6 +280,17 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
 
   if (completeError) {
     return { runId: run.id, error: "La réponse de l'agent n'a pas pu être enregistrée." };
+  }
+
+  // Délégation : la production de l'agent est le résultat de la tâche.
+  // `update_agent_task` rétrograde automatiquement `done` en
+  // `waiting_validation` si la tâche exige l'accord du dirigeant.
+  if (task) {
+    await admin.rpc('update_agent_task', {
+      p_task_id: task.id,
+      p_status: 'done',
+      p_result: reply,
+    });
   }
 
   return { runId: run.id, reply };

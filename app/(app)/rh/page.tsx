@@ -3,7 +3,8 @@ import type { Metadata } from 'next';
 import { AgentConversation } from '@/components/agents/agent-conversation';
 import { AgentHero } from '@/components/agents/agent-hero';
 import { AgentListCard } from '@/components/agents/agent-list-card';
-import { getAgentBySlug } from '@/lib/queries';
+import { TaskList } from '@/components/tasks/task-list';
+import { getAgentBySlug, getTasksForAgent } from '@/lib/queries';
 import { requireSessionContext } from '@/lib/session';
 
 export const metadata: Metadata = { title: 'Manager RH — Atlas AI' };
@@ -18,7 +19,10 @@ const SLUG = 'rh';
  */
 export default async function RhPage() {
   const { organisation } = await requireSessionContext();
-  const agent = await getAgentBySlug(organisation.id, SLUG);
+  const [agent, tasks] = await Promise.all([
+    getAgentBySlug(organisation.id, SLUG),
+    getTasksForAgent(organisation.id, SLUG),
+  ]);
 
   return (
     <>
@@ -31,6 +35,16 @@ export default async function RhPage() {
       >
         <></>
       </AgentListCard>
+
+
+      <div style={{ marginTop: 14 }}>
+        <TaskList
+          title="Sa file de travail"
+          tasks={tasks}
+          emptyMessage="Aucune tâche confiée à cet agent pour l'instant."
+          hideAssignee
+        />
+      </div>
 
       <AgentConversation
         slug={SLUG}

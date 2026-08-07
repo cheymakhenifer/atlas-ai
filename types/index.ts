@@ -21,6 +21,9 @@ import type {
   OrganisationRow,
   ProfileRow,
   TagTone,
+  TaskPriority,
+  TaskRow,
+  TaskStatus,
   WebhookEventRow,
 } from './database';
 
@@ -47,6 +50,9 @@ export type {
   OrganisationRow,
   ProfileRow,
   TagTone,
+  TaskPriority,
+  TaskRow,
+  TaskStatus,
   WebhookEventRow,
 };
 

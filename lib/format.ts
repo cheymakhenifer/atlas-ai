@@ -1,4 +1,4 @@
-import type { AgentStatus, TagTone } from '@/types';
+import type { AgentStatus, TagTone, TaskStatus } from '@/types';
 
 const currencyFormatters = new Map<string, Intl.NumberFormat>();
 
@@ -107,4 +107,38 @@ export function agentStatusLabel(status: AgentStatus): string {
 /** Pastille de la barre latérale : verte si l'agent tourne, grise sinon. */
 export function navDotClassName(status: AgentStatus): string {
   return status === 'idle' ? 'nav-dot dot-idle' : 'nav-dot dot-live';
+}
+
+/** Libellé lisible du statut d'une tâche. */
+export function taskStatusLabel(status: TaskStatus): string {
+  switch (status) {
+    case 'todo':
+      return 'À faire';
+    case 'in_progress':
+      return 'En cours';
+    case 'waiting_validation':
+      return 'À valider';
+    case 'done':
+      return 'Terminée';
+    case 'failed':
+      return 'Échec';
+    case 'cancelled':
+      return 'Refusée';
+  }
+}
+
+/** Tonalité associée au statut d'une tâche. */
+export function taskStatusTone(status: TaskStatus): TagTone {
+  switch (status) {
+    case 'waiting_validation':
+      return 'amber';
+    case 'done':
+      return 'green';
+    case 'failed':
+      return 'red';
+    case 'in_progress':
+      return 'blue';
+    default:
+      return 'neutral';
+  }
 }

@@ -141,6 +141,8 @@ async function cleanup() {
       `agent.reply:${id}`,
       `agent.failed:${id}`,
       `agent.status:${id}`,
+      `activity.log:${id}`,
+      `task.create:${id}`,
     ]);
     const filter = ids.map((id) => `"${id}"`).join(',');
     const res = await db(`webhook_events?event_id=in.(${filter})`, { method: 'DELETE' });
@@ -413,6 +415,86 @@ async function main() {
     { secret: 'mauvais-secret' },
   );
   check('webhook rejette un mauvais secret', forged.status === 401, `HTTP ${forged.status}`);
+
+  // 8. Tâches et délégation (migration 0004)
+  section('8. TÂCHES ET DÉLÉGATION');
+
+  // Le faux workflow n'existe pas ici : la délégation échouera au dispatch,
+  // mais la création, les garde-fous et la validation sont bien vérifiés.
+  const [runTask] = await (
+    await db('agent_runs', {
+      method: 'POST',
+      prefer: 'return=representation',
+      body: { organisation_id: organisationId, agent_slug: 'ceo', status: 'running' },
+    })
+  ).json();
+  runIds.push(runTask.id);
+
+  const taskCreated = await webhook({
+    event: 'task.create',
+    run_id: runTask.id,
+    title: 'Analyser le contrat Delta Fret',
+    description: 'Clause de résiliation à vérifier.',
+    assigned_agent: 'juridique',
+    priority: 'urgent',
+    requires_validation: true,
+    auto_delegate: false,
+  });
+  const createdTask = await taskCreated.json();
+  check('tâche créée par le CEO', taskCreated.ok && Boolean(createdTask?.task_id), JSON.stringify(createdTask).slice(0, 200));
+
+  const taskId = createdTask?.task_id;
+  if (taskId) {
+    const [task] = await (await db(`tasks?id=eq.${taskId}&select=*`)).json();
+    check('assignée au juridique', task?.assigned_agent === 'juridique', task?.assigned_agent);
+    check('créée par le ceo', task?.created_by_agent === 'ceo', task?.created_by_agent);
+    check('priorité urgente', task?.priority === 'urgent', task?.priority);
+    check('validation requise', task?.requires_validation === true);
+    check('profondeur initiale à 0', task?.depth === 0, String(task?.depth));
+
+    // Un agent ne s'auto-valide pas : `done` doit devenir `waiting_validation`.
+    const updated = await webhook({
+      event: 'task.update',
+      event_id: `task-update-${taskId}`,
+      task_id: taskId,
+      status: 'done',
+      result: 'Préavis de 90 jours, résiliation possible avant le 12.',
+    });
+    const updatedBody = await updated.json();
+    check(
+      'un agent ne peut pas s’auto-valider (done -> waiting_validation)',
+      updatedBody?.status === 'waiting_validation',
+      JSON.stringify(updatedBody),
+    );
+
+    // Garde-fou : auto-assignation interdite.
+    const selfAssign = await webhook({
+      event: 'task.create',
+      event_id: `self-${Date.now()}`,
+      organisation_id: organisationId,
+      title: 'Boucle interdite',
+      assigned_agent: 'ceo',
+      created_by_agent: 'ceo',
+      auto_delegate: false,
+    });
+    check('auto-assignation refusée', selfAssign.status === 422, `HTTP ${selfAssign.status}`);
+
+    // Décision du dirigeant, via sa propre session (RLS + contrôle admin).
+    const decide = await fetch(`${SUPABASE_URL}/rest/v1/rpc/decide_task`, {
+      method: 'POST',
+      headers: {
+        apikey: ANON_KEY,
+        Authorization: `Bearer ${userJwt}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ p_task_id: taskId, p_approve: true }),
+    });
+    check('le dirigeant peut valider', decide.ok, `HTTP ${decide.status}`);
+
+    const [decided] = await (await db(`tasks?id=eq.${taskId}&select=status,validated_by`)).json();
+    check('tâche passée à done', decided?.status === 'done', decided?.status);
+    check('validateur enregistré', decided?.validated_by === userId);
+  }
 }
 
 try {

@@ -6,8 +6,9 @@ import { AgentListCard } from '@/components/agents/agent-list-card';
 import { Button } from '@/components/ui/button';
 import { ListRow } from '@/components/ui/list-row';
 import { Tag } from '@/components/ui/tag';
+import { TaskList } from '@/components/tasks/task-list';
 import { formatTime } from '@/lib/format';
-import { getAgentBySlug, getExecutiveItems } from '@/lib/queries';
+import { getAgentBySlug, getExecutiveItems, getTasksForAgent } from '@/lib/queries';
 import { requireSessionContext } from '@/lib/session';
 
 export const metadata: Metadata = { title: 'Assistant Exécutif — Atlas AI' };
@@ -17,9 +18,10 @@ const SLUG = 'assistant';
 export default async function AssistantPage() {
   const { organisation } = await requireSessionContext();
 
-  const [agent, items] = await Promise.all([
+  const [agent, items, tasks] = await Promise.all([
     getAgentBySlug(organisation.id, SLUG),
     getExecutiveItems(organisation.id),
+    getTasksForAgent(organisation.id, SLUG),
   ]);
 
   return (
@@ -53,6 +55,16 @@ export default async function AssistantPage() {
           ))}
         </>
       </AgentListCard>
+
+
+      <div style={{ marginTop: 14 }}>
+        <TaskList
+          title="Sa file de travail"
+          tasks={tasks}
+          emptyMessage="Aucune tâche confiée à cet agent pour l'instant."
+          hideAssignee
+        />
+      </div>
 
       <AgentConversation
         slug={SLUG}

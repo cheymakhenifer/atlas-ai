@@ -6,7 +6,8 @@ import { AgentListCard } from '@/components/agents/agent-list-card';
 import { Button } from '@/components/ui/button';
 import { ListRow } from '@/components/ui/list-row';
 import { Tag } from '@/components/ui/tag';
-import { getAgentBySlug, getOrders } from '@/lib/queries';
+import { TaskList } from '@/components/tasks/task-list';
+import { getAgentBySlug, getOrders, getTasksForAgent } from '@/lib/queries';
 import { requireSessionContext } from '@/lib/session';
 
 export const metadata: Metadata = { title: 'Manager Commandes — Atlas AI' };
@@ -16,9 +17,10 @@ const SLUG = 'commandes';
 export default async function CommandesPage() {
   const { organisation } = await requireSessionContext();
 
-  const [agent, orders] = await Promise.all([
+  const [agent, orders, tasks] = await Promise.all([
     getAgentBySlug(organisation.id, SLUG),
     getOrders(organisation.id),
+    getTasksForAgent(organisation.id, SLUG),
   ]);
 
   return (
@@ -50,6 +52,16 @@ export default async function CommandesPage() {
           ))}
         </>
       </AgentListCard>
+
+
+      <div style={{ marginTop: 14 }}>
+        <TaskList
+          title="Sa file de travail"
+          tasks={tasks}
+          emptyMessage="Aucune tâche confiée à cet agent pour l'instant."
+          hideAssignee
+        />
+      </div>
 
       <AgentConversation
         slug={SLUG}

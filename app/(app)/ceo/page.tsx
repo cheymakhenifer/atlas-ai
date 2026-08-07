@@ -11,8 +11,9 @@ import { ListRow } from '@/components/ui/list-row';
 import { Orb } from '@/components/ui/orb';
 import { SectionHead } from '@/components/ui/section-head';
 import { Tag } from '@/components/ui/tag';
+import { TaskList } from '@/components/tasks/task-list';
 import { formatTime } from '@/lib/format';
-import { getAgentBySlug, getDecisions, getManagerReports } from '@/lib/queries';
+import { getAgentBySlug, getDecisions, getManagerReports, getTasksForAgent } from '@/lib/queries';
 import { requireSessionContext } from '@/lib/session';
 
 export const metadata: Metadata = { title: 'CEO IA — Atlas AI' };
@@ -22,10 +23,11 @@ const SLUG = 'ceo';
 export default async function CeoPage() {
   const { organisation } = await requireSessionContext();
 
-  const [agent, decisions, reports] = await Promise.all([
+  const [agent, decisions, reports, tasks] = await Promise.all([
     getAgentBySlug(organisation.id, SLUG),
     getDecisions(organisation.id),
     getManagerReports(organisation.id),
+    getTasksForAgent(organisation.id, SLUG),
   ]);
 
   return (
@@ -80,6 +82,16 @@ export default async function CeoPage() {
             </div>
           )}
         </Card>
+      </div>
+
+
+      <div style={{ marginTop: 14 }}>
+        <TaskList
+          title="Sa file de travail"
+          tasks={tasks}
+          emptyMessage="Aucune tâche confiée à cet agent pour l'instant."
+          hideAssignee
+        />
       </div>
 
       <AgentConversation

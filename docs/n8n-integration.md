@@ -176,6 +176,59 @@ Clôture l'exécution, publie le message dans la conversation, et ajoute
 Avec `run_id`, l'organisation est déduite côté Atlas. Sinon fournir
 `organisation_id` **et** `agent_slug`.
 
+#### `task.create` — le CEO délègue à un manager
+
+C'est l'événement qui fait d'Atlas une équipe plutôt qu'un chatbot.
+
+```json
+{
+  "event": "task.create",
+  "run_id": "3f1c…",
+  "title": "Analyser le contrat Delta Fret avant l'échéance",
+  "description": "Clause de résiliation à vérifier, échéance dans 5 jours.",
+  "assigned_agent": "juridique",
+  "priority": "urgent",
+  "requires_validation": true,
+  "due_at": "2026-08-12T09:00:00Z"
+}
+```
+
+**Atlas déclenche le manager automatiquement.** n8n n'a rien d'autre à faire :
+pas besoin d'appeler un second workflow, pas besoin de connaître l'URL du
+Juridique. Réponse : `{ "ok": true, "task_id": "…", "delegated": true }`.
+
+Passer `"auto_delegate": false` pour créer la tâche sans la déclencher.
+
+`priority` ∈ `low` | `normal` | `high` | `urgent`.
+
+Le manager reçoit alors un `agent.turn` avec `trigger: "delegation"` et un objet
+`task` renseigné. **Sa réponse devient le résultat de la tâche**, pas un message
+de conversation — le dirigeant ne parle qu'au CEO.
+
+**Garde-fous appliqués en base** (réponse `422` si franchis) :
+
+| Règle | Raison |
+| --- | --- |
+| Profondeur de délégation ≤ 3 | Deux agents qui se délèguent mutuellement du travail boucleraient à l'infini et videraient votre budget LLM en minutes |
+| Auto-assignation interdite | Un agent qui se confie sa propre tâche se rappellerait sans fin |
+| 200 tâches ouvertes maximum | Contient un emballement |
+
+#### `task.update` — avancement d'une tâche
+
+```json
+{
+  "event": "task.update",
+  "task_id": "9ab2…",
+  "status": "done",
+  "result": "Clause de résiliation analysée. Risque : préavis de 90 jours…"
+}
+```
+
+`status` ∈ `todo` | `in_progress` | `waiting_validation` | `done` | `failed` | `cancelled`.
+
+Si la tâche exige une validation, `done` est **automatiquement rétrogradé** en
+`waiting_validation` : un agent ne s'auto-valide jamais.
+
 #### `activity.log` — ligne du journal
 
 ```json
