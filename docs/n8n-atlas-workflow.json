@@ -68,12 +68,6 @@
         140
       ],
       "id": "a1000000-0000-4000-8000-000000000004",
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "REMPLACER",
-          "name": "OpenAI — Authorization"
-        }
-      },
       "onError": "continueErrorOutput"
     },
     {
@@ -106,7 +100,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// L'appel LLM a échoué. On le dit DANS LA RÉPONSE, sans appel réseau.\n//\n// Le rappel vers Atlas est impossible ici : callback_url peut pointer sur une\n// adresse que n8n ne joint pas (Atlas en local). Un nœud HTTP placé avant le\n// nœud Respond ferait échouer toute la branche et le webhook renverrait un\n// corps VIDE — c'est exactement le défaut qui a été diagnostiqué.\n\nconst message =\n  $json.error?.message ||\n  $json.message ||\n  $json.error?.error?.message ||\n  'Appel LLM en échec';\n\nreturn [{ json: { error: String(message).slice(0, 500) } }];"
+        "jsCode": "// L'appel LLM a échoué. On remonte la cause RÉELLE, sans appel réseau.\n//\n// La forme de l'objet d'erreur varie selon le nœud et la version de n8n. Plutôt\n// que de deviner un chemin (`error.message`, `message`, `error.error.message`…)\n// et de retomber sur un message générique inutile, on explore les candidats\n// connus PUIS on sérialise ce qui reste. Une erreur illisible est une erreur\n// qu'on ne corrige pas.\n\nconst e = $json;\n\nconst candidates = [\n  e.error?.message,\n  e.message,\n  e.error?.error?.message,\n  e.error?.response?.body?.error?.message,\n  e.response?.body?.error?.message,\n  e.error?.description,\n  e.reason,\n];\n\nlet message = candidates.find((c) => typeof c === 'string' && c.trim());\n\n// Statut HTTP, très parlant : 401 clé, 404 modèle, 429 quota.\nconst status =\n  e.error?.httpCode ?? e.httpCode ?? e.error?.status ?? e.statusCode ?? null;\n\nif (!message) {\n  // Dernier recours : on sérialise l'objet entier, tronqué.\n  try {\n    message = JSON.stringify(e, Object.getOwnPropertyNames(e)).slice(0, 400);\n  } catch {\n    message = String(e).slice(0, 400);\n  }\n}\n\nreturn [\n  {\n    json: {\n      error: (status ? \\`[HTTP \\${status}] \\` : '') + String(message).slice(0, 500),\n    },\n  },\n];"
       },
       "name": "Préparer l’échec",
       "type": "n8n-nodes-base.code",
@@ -250,12 +244,6 @@
         520
       ],
       "id": "a1000000-0000-4000-8000-000000000016",
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "REMPLACER",
-          "name": "Atlas — Authorization"
-        }
-      },
       "onError": "continueRegularOutput"
     },
     {
@@ -305,12 +293,6 @@
         820
       ],
       "id": "a1000000-0000-4000-8000-000000000019",
-      "credentials": {
-        "httpHeaderAuth": {
-          "id": "REMPLACER",
-          "name": "Atlas — Authorization"
-        }
-      },
       "onError": "continueRegularOutput"
     },
     {

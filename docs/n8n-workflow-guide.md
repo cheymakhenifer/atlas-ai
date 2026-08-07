@@ -40,11 +40,21 @@ n8n → **Credentials** → **New** → *Header Auth*.
 `N8N_WEBHOOK_SECRET` est **exactement** la valeur de votre `.env.local`. C'est
 elle qu'Atlas vérifie à temps constant sur chaque appel entrant.
 
-Rattachez-les aux nœuds marqués `REMPLACER` :
+> ⚠️ **À refaire après CHAQUE réimport.** Un import écrase la configuration des
+> nœuds, donc le rattachement des credentials. Si vous réimportez une version
+> corrigée, le nœud `Appel OpenAI` se retrouve sans credential et l'appel
+> échoue — le symptôme est un `{"error": "…"}` renvoyé par la branche d'échec.
 
-- `Appel OpenAI` → *OpenAI — Authorization*
-- `Signaler l'échec à Atlas`, `Renvoyer le texte à Atlas`,
-  `Signaler l'échec (document)` → *Atlas — Authorization*
+Rattachez-les à ces nœuds (leur sélecteur de credential est vide à l'import) :
+
+| Nœud | Credential |
+| --- | --- |
+| `Appel OpenAI` | *OpenAI — Authorization* |
+| `Renvoyer le texte à Atlas` | *Atlas — Authorization* |
+| `Signaler l'échec (document)` | *Atlas — Authorization* |
+
+Trois nœuds seulement : la branche d'échec de `agent.turn` n'appelle plus rien
+et n'a donc plus besoin de credential.
 
 ### c. Activer et récupérer l'URL
 
