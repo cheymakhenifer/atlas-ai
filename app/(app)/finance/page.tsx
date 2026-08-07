@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { AgentConversation } from '@/components/agents/agent-conversation';
 import { AgentHero } from '@/components/agents/agent-hero';
 import { AgentListCard } from '@/components/agents/agent-list-card';
-import { TaskList } from '@/components/tasks/task-list';
+import { AgentTaskPanel } from '@/components/tasks/agent-task-panel';
 import { getAgentBySlug, getTasksForAgent } from '@/lib/queries';
 import { requireSessionContext } from '@/lib/session';
 
@@ -19,7 +19,8 @@ const SLUG = 'finance';
  * et son travail en cours, alimentés par le moteur.
  */
 export default async function FinancePage() {
-  const { organisation } = await requireSessionContext();
+  const { organisation, role } = await requireSessionContext();
+  const canDelegate = role === 'owner' || role === 'admin';
   const [agent, tasks] = await Promise.all([
     getAgentBySlug(organisation.id, SLUG),
     getTasksForAgent(organisation.id, SLUG),
@@ -38,14 +39,12 @@ export default async function FinancePage() {
       </AgentListCard>
 
 
-      <div style={{ marginTop: 14 }}>
-        <TaskList
-          title="Sa file de travail"
-          tasks={tasks}
-          emptyMessage="Aucune tâche confiée à cet agent pour l'instant."
-          hideAssignee
-        />
-      </div>
+      <AgentTaskPanel
+        agentSlug={SLUG}
+        agentName={agent?.name ?? 'Manager Finance'}
+        tasks={tasks}
+        canDelegate={canDelegate}
+      />
 
       <AgentConversation
         slug={SLUG}

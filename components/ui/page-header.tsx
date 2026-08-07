@@ -1,19 +1,16 @@
 import type { ReactNode } from 'react';
 
-import { SearchField } from '@/components/ui/search-field';
-
 interface PageHeaderProps {
   title: string;
   subtitle?: string;
   /** Puce d'organisation affichée à côté du titre. */
   chip?: string;
-  /** Remplace le champ de recherche par défaut. */
+  /** Contenu aligné à droite : bouton d'action, badge… */
   action?: ReactNode;
-  showSearch?: boolean;
 }
 
 /** En-tête de page (`.topbar`). */
-export function PageHeader({ title, subtitle, chip, action, showSearch = false }: PageHeaderProps) {
+export function PageHeader({ title, subtitle, chip, action }: PageHeaderProps) {
   return (
     <div className="topbar">
       <div>
@@ -23,7 +20,7 @@ export function PageHeader({ title, subtitle, chip, action, showSearch = false }
         </div>
         {subtitle ? <div className="page-sub">{subtitle}</div> : null}
       </div>
-      {action ?? (showSearch ? <SearchField /> : null)}
+      {action}
     </div>
   );
 }

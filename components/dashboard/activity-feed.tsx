@@ -12,7 +12,7 @@ interface ActivityFeedProps {
 export function ActivityFeed({ activities }: ActivityFeedProps) {
   return (
     <Card>
-      <SectionHead title="Activité récente" aside={<span className="section-link">Tout voir</span>} />
+      <SectionHead title="Activité récente" />
       {activities.length === 0 ? (
         <EmptyState message="Aucune action enregistrée pour le moment." />
       ) : (

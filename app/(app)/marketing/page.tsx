@@ -3,10 +3,9 @@ import type { Metadata } from 'next';
 import { AgentConversation } from '@/components/agents/agent-conversation';
 import { AgentHero } from '@/components/agents/agent-hero';
 import { AgentListCard } from '@/components/agents/agent-list-card';
-import { Button } from '@/components/ui/button';
 import { ListRow } from '@/components/ui/list-row';
 import { Tag } from '@/components/ui/tag';
-import { TaskList } from '@/components/tasks/task-list';
+import { AgentTaskPanel } from '@/components/tasks/agent-task-panel';
 import { getAgentBySlug, getCampaigns, getTasksForAgent } from '@/lib/queries';
 import { requireSessionContext } from '@/lib/session';
 
@@ -15,7 +14,8 @@ export const metadata: Metadata = { title: 'Manager Marketing — Atlas AI' };
 const SLUG = 'marketing';
 
 export default async function MarketingPage() {
-  const { organisation } = await requireSessionContext();
+  const { organisation, role } = await requireSessionContext();
+  const canDelegate = role === 'owner' || role === 'admin';
 
   const [agent, campaigns, tasks] = await Promise.all([
     getAgentBySlug(organisation.id, SLUG),
@@ -28,12 +28,6 @@ export default async function MarketingPage() {
       <AgentHero
         slug={SLUG}
         agent={agent}
-        actions={
-          <>
-            <Button>Calendrier éditorial</Button>
-            <Button variant="primary">+ Nouvelle campagne</Button>
-          </>
-        }
       />
 
       <AgentListCard
@@ -54,14 +48,12 @@ export default async function MarketingPage() {
       </AgentListCard>
 
 
-      <div style={{ marginTop: 14 }}>
-        <TaskList
-          title="Sa file de travail"
-          tasks={tasks}
-          emptyMessage="Aucune tâche confiée à cet agent pour l'instant."
-          hideAssignee
-        />
-      </div>
+      <AgentTaskPanel
+        agentSlug={SLUG}
+        agentName={agent?.name ?? 'Manager Marketing'}
+        tasks={tasks}
+        canDelegate={canDelegate}
+      />
 
       <AgentConversation
         slug={SLUG}

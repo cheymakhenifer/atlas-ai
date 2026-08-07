@@ -43,7 +43,6 @@ export default async function DashboardPage() {
         subtitle={`${formatLongDate()} — ${activeAgents} agent${activeAgents > 1 ? 's' : ''} actif${
           activeAgents > 1 ? 's' : ''
         }`}
-        showSearch
       />
 
       <KpiRow metrics={metrics} />
