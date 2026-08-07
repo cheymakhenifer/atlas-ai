@@ -338,7 +338,10 @@ async function handleEvent(
         p_assigned_agent: text(payload, 'assigned_agent'),
         p_created_by_agent: createdByAgent,
         p_priority: priority(payload, 'priority'),
-        p_requires_validation: payload.requires_validation === true,
+        // Défaut SÛR : une tâche créée par un agent exige la validation du
+        // dirigeant sauf mention contraire explicite. L'inverse ferait qu'un
+        // champ oublié dans un workflow laisse un agent agir sans contrôle.
+        p_requires_validation: payload.requires_validation !== false,
         p_parent_task_id: text(payload, 'parent_task_id'),
         p_run_id: runId,
         p_due_at: text(payload, 'due_at'),

@@ -178,26 +178,64 @@ des coûts.
 
 ---
 
-## 5. Aller plus loin depuis les prompts
+## 5. Délégation autonome du CEO
 
-Le workflow ci-dessus ne fait qu'appeler le LLM. Pour que les agents
-**délèguent** et **mémorisent**, ajoutez un nœud `httpRequest` vers
-`callback_url` déclenché par ce que l'agent renvoie, ou — plus simple —
-demandez au modèle de produire du JSON structuré et aiguillez dessus :
+Le dirigeant ne parle qu'au CEO. Celui-ci répond seul quand il le peut, et
+produit une sortie structurée quand une délégation est justifiée.
+
+**Mécanique**
+
+1. `Composer le contexte` active `response_format: json_object` **pour le CEO
+   uniquement**. Les managers répondent en texte libre : leur imposer du JSON
+   dégraderait leurs réponses sans rien apporter.
+2. Le CEO renvoie `{"reply": "…", "delegate": {…} | null}`. Le format est décrit
+   dans son prompt système, administrable depuis `/admin/prompts`.
+3. `Mettre en forme` extrait les deux champs.
+4. **`Répondre à Atlas` part en premier** — le dirigeant voit la réponse
+   immédiatement.
+5. **Ensuite** seulement, `Créer la tâche dans Atlas` poste `task.create`.
+   Atlas déclenche alors le manager, et le résultat remonte en attente de
+   validation.
+
+**Garde-fous, et où ils vivent**
+
+| Règle | Appliquée où |
+| --- | --- |
+| Le CEO ne délègue pas inutilement | Prompt système |
+| Une seule délégation par échange | Prompt système |
+| Agent inconnu ou titre vide rejeté | Nœud `Mettre en forme` |
+| Auto-délégation du CEO rejetée | Nœud `Mettre en forme` **et** `create_agent_task` |
+| Pas de cascade : un agent déclenché par délégation ne délègue pas | Nœud `Composer le contexte` (`trigger !== 'delegation'`) |
+| Profondeur ≤ 3, plafond de 200 tâches ouvertes | Base (`create_agent_task`) |
+| `requires_validation` vrai par défaut | Nœud `Préparer la délégation` **et** webhook Atlas |
+| Un agent ne valide jamais son propre travail | Base (`update_agent_task`) |
+
+Les règles critiques sont doublées : côté workflow **et** côté base. Un
+workflow modifié ne peut pas contourner les garde-fous.
+
+**Tester la logique sans n8n**
+
+```bash
+npm run test:workflow   # 29 vérifications sur le code des nœuds
+```
+
+Le script extrait le JavaScript des nœuds `Code` du fichier JSON et l'exécute
+contre des réponses OpenAI réalistes. Il attrape les régressions de parsing
+avant tout import.
+
+## 6. Les autres événements
 
 | Pour que l'agent… | Événement à poster |
 | --- | --- |
-| confie une tâche à un manager | `task.create` |
 | retienne une information | `memory.remember` |
 | mette à jour son statut | `agent.status` |
 | écrive au journal | `activity.log` |
 
-Tous ces événements vont à la même adresse `callback_url`, avec le même
-credential `Atlas — Authorization`.
+Même adresse `callback_url`, même credential *Atlas — Authorization*.
 
 ---
 
-## 6. Vérifier après import
+## 7. Vérifier après import
 
 ```bash
 # 1. le webhook entrant d'Atlas est bien protégé

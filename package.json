@@ -12,7 +12,8 @@
     "db:migrate": "node scripts/migrate.mjs",
     "db:status": "node scripts/migrate.mjs --status",
     "test:webhook": "./scripts/test-webhook.sh",
-    "test:e2e": "node scripts/test-engine-e2e.mjs"
+    "test:e2e": "node scripts/test-engine-e2e.mjs",
+    "test:workflow": "node scripts/test-workflow-logic.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.4",

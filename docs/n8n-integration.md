@@ -203,6 +203,11 @@ Juridique. Réponse : `{ "ok": true, "task_id": "…", "delegated": true }`.
 
 Passer `"auto_delegate": false` pour créer la tâche sans la déclencher.
 
+**`requires_validation` vaut `true` par défaut.** Il faut le mettre
+explicitement à `false` pour qu'une tâche se termine sans l'accord du
+dirigeant. Ce défaut est délibéré : un champ oublié dans un workflow ne doit
+pas laisser un agent agir sans contrôle.
+
 `priority` ∈ `low` | `normal` | `high` | `urgent`.
 
 Le manager reçoit alors un `agent.turn` avec `trigger: "delegation"` et un objet

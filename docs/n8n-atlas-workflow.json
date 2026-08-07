@@ -36,7 +36,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Compose le contexte complet de l'agent pour l'appel LLM.\n// Tout vient d'Atlas : prompt système, mémoire, documents, tâche.\n// Ne codez RIEN en dur ici — sinon la console Atlas ne pilote plus rien.\n\nconst p = $json.body ?? $json;\n\nconst blocks = [p.agent?.system_prompt || ''];\n\nif (Array.isArray(p.memory) && p.memory.length) {\n  blocks.push('', 'CE QUE TU SAIS DE CETTE ENTREPRISE');\n  for (const m of p.memory) blocks.push(`- [${m.kind}] ${m.content}`);\n}\n\nconst withText = (p.documents || []).filter((d) => d.content);\nif (withText.length) {\n  blocks.push('', 'DOCUMENTS DISPONIBLES');\n  for (const d of withText) blocks.push(`--- ${d.name} ---`, d.content);\n}\n\nconst titlesOnly = (p.documents || []).filter((d) => !d.content);\nif (titlesOnly.length) {\n  blocks.push('', 'AUTRES DOCUMENTS (contenu non fourni — demande-le si besoin)');\n  for (const d of titlesOnly) blocks.push(`- ${d.name}`);\n}\n\nif (p.task) {\n  blocks.push(\n    '',\n    'TÂCHE QUI T’EST CONFIÉE',\n    `Titre : ${p.task.title}`,\n    p.task.description ? `Contexte : ${p.task.description}` : '',\n    `Priorité : ${p.task.priority}`,\n    'Réponds UNIQUEMENT par le résultat de cette tâche, prêt à être lu par le dirigeant.',\n  );\n}\n\nconst messages = [\n  { role: 'system', content: blocks.filter(Boolean).join('\\n') },\n  ...(p.history || []).map((m) => ({ role: m.role, content: m.content })),\n  { role: 'user', content: p.message },\n];\n\nreturn [\n  {\n    json: {\n      run_id: p.run_id,\n      callback_url: p.callback_url,\n      agent_slug: p.agent?.slug,\n      organisation_id: p.organisation?.id,\n      openai: { model: 'gpt-4o', temperature: 0.3, messages },\n    },\n  },\n];"
+        "jsCode": "// Compose le contexte complet de l'agent pour l'appel LLM.\n// Tout vient d'Atlas : prompt système, mémoire, documents, tâche.\n// Ne codez RIEN en dur ici — sinon la console Atlas ne pilote plus rien.\n\nconst p = $json.body ?? $json;\n\nconst blocks = [p.agent?.system_prompt || ''];\n\nif (Array.isArray(p.memory) && p.memory.length) {\n  blocks.push('', 'CE QUE TU SAIS DE CETTE ENTREPRISE');\n  for (const m of p.memory) blocks.push(`- [${m.kind}] ${m.content}`);\n}\n\nconst withText = (p.documents || []).filter((d) => d.content);\nif (withText.length) {\n  blocks.push('', 'DOCUMENTS DISPONIBLES');\n  for (const d of withText) blocks.push(`--- ${d.name} ---`, d.content);\n}\n\nconst titlesOnly = (p.documents || []).filter((d) => !d.content);\nif (titlesOnly.length) {\n  blocks.push('', 'AUTRES DOCUMENTS (contenu non fourni — demande-le si besoin)');\n  for (const d of titlesOnly) blocks.push(`- ${d.name}`);\n}\n\nif (p.task) {\n  blocks.push(\n    '',\n    'TÂCHE QUI T’EST CONFIÉE',\n    `Titre : ${p.task.title}`,\n    p.task.description ? `Contexte : ${p.task.description}` : '',\n    `Priorité : ${p.task.priority}`,\n    'Réponds UNIQUEMENT par le résultat de cette tâche, prêt à être lu par le dirigeant.',\n  );\n}\n\nconst messages = [\n  { role: 'system', content: blocks.filter(Boolean).join('\\n') },\n  ...(p.history || []).map((m) => ({ role: m.role, content: m.content })),\n  { role: 'user', content: p.message },\n];\n\n// Sortie structurée pour le CEO UNIQUEMENT.\n//\n// Lui seul décide de déléguer ; son prompt décrit le format attendu. Les\n// managers répondent en texte libre : leur imposer du JSON dégraderait leurs\n// réponses sans rien apporter.\n//\n// Une délégation déclenchée par une tâche (trigger = delegation) n'a pas à en\n// créer une autre : c'est ce qui empêche une cascade même si le modèle s'égare.\nconst isCeo = p.agent?.slug === 'ceo';\nconst fromDelegation = p.trigger === 'delegation';\nconst structured = isCeo && !fromDelegation;\n\nconst openai = { model: 'gpt-4o', temperature: 0.3, messages };\nif (structured) openai.response_format = { type: 'json_object' };\n\nreturn [\n  {\n    json: {\n      run_id: p.run_id,\n      callback_url: p.callback_url,\n      agent_slug: p.agent?.slug,\n      organisation_id: p.organisation?.id,\n      structured,\n      openai,\n    },\n  },\n];"
       },
       "name": "Composer le contexte",
       "type": "n8n-nodes-base.code",
@@ -72,7 +72,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Met en forme la réponse OpenAI au format attendu par Atlas,\n// et calcule le coût réel — c'est ce qui alimente la page Consommation.\n\nconst r = $json;\nconst ctx = $('Composer le contexte').first().json;\n\n// Tarifs en dollars par MILLION de tokens. À tenir à jour.\nconst PRICES = {\n  'gpt-4o':      { in: 2.50, out: 10.00 },\n  'gpt-4o-mini': { in: 0.15, out:  0.60 },\n};\n\nconst model = r.model || ctx.openai.model;\nconst price = PRICES[model] || PRICES['gpt-4o'];\nconst tokensIn = r.usage?.prompt_tokens ?? 0;\nconst tokensOut = r.usage?.completion_tokens ?? 0;\n\nconst reply = r.choices?.[0]?.message?.content?.trim() || '';\n\nreturn [\n  {\n    json: {\n      reply,\n      model,\n      tokens_in: tokensIn,\n      tokens_out: tokensOut,\n      cost_usd: Number(\n        ((tokensIn / 1e6) * price.in + (tokensOut / 1e6) * price.out).toFixed(6),\n      ),\n      // Trace visible dans le journal d'activité d'Atlas. Facultatif.\n      activity: `${ctx.agent_slug} a répondu.`,\n      activity_tone: 'blue',\n    },\n  },\n];"
+        "jsCode": "// Met en forme la réponse OpenAI au format attendu par Atlas,\n// calcule le coût réel, et extrait une éventuelle demande de délégation.\n\nconst r = $json;\nconst ctx = $('Composer le contexte').first().json;\n\n// Tarifs en dollars par MILLION de tokens. À tenir à jour.\nconst PRICES = {\n  'gpt-4o':      { in: 2.50, out: 10.00 },\n  'gpt-4o-mini': { in: 0.15, out:  0.60 },\n};\n\nconst model = r.model || ctx.openai.model;\nconst price = PRICES[model] || PRICES[Object.keys(PRICES).find((k) => model.startsWith(k))] || PRICES['gpt-4o'];\nconst tokensIn = r.usage?.prompt_tokens ?? 0;\nconst tokensOut = r.usage?.completion_tokens ?? 0;\n\nconst raw = r.choices?.[0]?.message?.content?.trim() || '';\n\n// Analyse tolérante : si le modèle n'a pas produit de JSON exploitable, on\n// traite sa sortie comme une réponse simple plutôt que d'échouer. Une\n// délégation manquée vaut mieux qu'une conversation cassée.\nlet reply = raw;\nlet delegate = null;\n\nif (ctx.structured) {\n  try {\n    const parsed = JSON.parse(raw);\n    if (parsed && typeof parsed === 'object') {\n      if (typeof parsed.reply === 'string' && parsed.reply.trim()) reply = parsed.reply.trim();\n      if (parsed.delegate && typeof parsed.delegate === 'object') delegate = parsed.delegate;\n    }\n  } catch {\n    // Sortie non-JSON : on garde le texte brut.\n  }\n}\n\n// Un agent inconnu, ou le CEO lui-même, n'est pas une délégation valide.\nconst AGENTS = ['juridique', 'commercial', 'marketing', 'finance', 'rh', 'assistant', 'commandes'];\nif (delegate && (!AGENTS.includes(delegate.agent) || !String(delegate.title || '').trim())) {\n  delegate = null;\n}\n\nreturn [\n  {\n    json: {\n      reply,\n      model,\n      tokens_in: tokensIn,\n      tokens_out: tokensOut,\n      cost_usd: Number(((tokensIn / 1e6) * price.in + (tokensOut / 1e6) * price.out).toFixed(6)),\n      activity: `${ctx.agent_slug} a répondu.`,\n      activity_tone: 'blue',\n      // Champs internes au workflow, retirés avant la réponse à Atlas.\n      _delegate: delegate,\n      _run_id: ctx.run_id,\n      _callback_url: ctx.callback_url,\n    },\n  },\n];"
       },
       "name": "Mettre en forme",
       "type": "n8n-nodes-base.code",
@@ -86,7 +86,7 @@
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ $json }}",
+        "responseBody": "={{ { reply: $json.reply, model: $json.model, tokens_in: $json.tokens_in, tokens_out: $json.tokens_out, cost_usd: $json.cost_usd, activity: $json.activity, activity_tone: $json.activity_tone } }}",
         "options": {}
       },
       "name": "Répondre à Atlas",
@@ -311,6 +311,58 @@
         1000
       ],
       "id": "a1000000-0000-4000-8000-000000000021"
+    },
+    {
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json._delegate ? 0 : 1 }}",
+        "options": {}
+      },
+      "name": "Délégation demandée ?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        680,
+        60
+      ],
+      "id": "c1000000-0000-4000-8000-000000000001"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Prépare l'événement task.create à partir de la décision du CEO.\n//\n// requires_validation n'est mis à false que si le CEO l'a explicitement\n// demandé. Atlas applique le même défaut sûr de son côté : un champ oublié\n// ne doit jamais laisser un agent agir sans contrôle.\n\nconst d = $json._delegate;\n\nconst PRIORITIES = ['low', 'normal', 'high', 'urgent'];\n\nreturn [\n  {\n    json: {\n      event: 'task.create',\n      run_id: $json._run_id,\n      title: String(d.title).slice(0, 200),\n      description: d.description ? String(d.description).slice(0, 2000) : null,\n      assigned_agent: d.agent,\n      created_by_agent: 'ceo',\n      priority: PRIORITIES.includes(d.priority) ? d.priority : 'normal',\n      requires_validation: d.requires_validation !== false,\n      callback_url: $json._callback_url,\n    },\n  },\n];"
+      },
+      "name": "Préparer la délégation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        0
+      ],
+      "id": "c1000000-0000-4000-8000-000000000002"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.callback_url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: $json.event, run_id: $json.run_id, title: $json.title, description: $json.description, assigned_agent: $json.assigned_agent, created_by_agent: $json.created_by_agent, priority: $json.priority, requires_validation: $json.requires_validation }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "name": "Créer la tâche dans Atlas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1120,
+        0
+      ],
+      "id": "c1000000-0000-4000-8000-000000000003",
+      "onError": "continueRegularOutput"
     }
   ],
   "connections": {
@@ -504,6 +556,40 @@
         [
           {
             "node": "Signaler l’échec (document)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Répondre à Atlas": {
+      "main": [
+        [
+          {
+            "node": "Délégation demandée ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Délégation demandée ?": {
+      "main": [
+        [
+          {
+            "node": "Préparer la délégation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Préparer la délégation": {
+      "main": [
+        [
+          {
+            "node": "Créer la tâche dans Atlas",
             "type": "main",
             "index": 0
           }
