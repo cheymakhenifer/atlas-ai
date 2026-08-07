@@ -337,6 +337,41 @@ export type AgentMemoryRow = {
   updated_at: string;
 };
 
+/** Cycle de vie d'un document téléversé. */
+export type DocumentStatus = 'uploaded' | 'processing' | 'ready' | 'failed';
+
+/**
+ * Document de l'entreprise, exploitable par les agents.
+ *
+ * Le fichier vit dans le bucket privé `documents`, préfixé par l'identifiant de
+ * l'organisation. `extracted_text` est produit par n8n et injecté dans le
+ * contexte des agents, dans la limite d'un budget de caractères.
+ */
+export type DocumentRow = {
+  id: string;
+  organisation_id: string;
+  name: string;
+  mime_type: string;
+  size_bytes: number;
+  storage_path: string;
+  status: DocumentStatus;
+  extracted_text: string | null;
+  extraction_error: string | null;
+  summary: string | null;
+  uploaded_by: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+/**
+ * Document tel qu'affiché dans les listes.
+ *
+ * `extracted_text` est exclu : il peut peser des centaines de milliers de
+ * caractères et n'a aucun usage à l'écran. Seul le moteur le lit, au moment de
+ * composer le contexte d'un agent.
+ */
+export type DocumentListItem = Omit<DocumentRow, 'extracted_text'>;
+
 /** Compte disposant d'un droit de regard sur toute la plateforme. */
 export type PlatformAdminRow = {
   user_id: string;
@@ -414,6 +449,15 @@ export type Database = {
         | 'finished_at'
       >;
       webhook_events: TableDef<WebhookEventRow, 'source' | 'organisation_id' | 'received_at'>;
+      documents: TableDef<
+        DocumentRow,
+        | 'size_bytes'
+        | 'status'
+        | 'extracted_text'
+        | 'extraction_error'
+        | 'summary'
+        | 'uploaded_by'
+      >;
       platform_admins: TableDef<PlatformAdminRow, 'note'>;
       admin_audit_log: TableDef<AdminAuditLogRow, 'organisation_id' | 'detail'>;
       agent_memories: TableDef<
@@ -538,6 +582,16 @@ export type Database = {
           p_source_run_id?: string | null;
         };
         Returns: AgentMemoryRow;
+      };
+      /** Clôture l'extraction d'un document. Réservée au service_role. */
+      complete_document_extraction: {
+        Args: {
+          p_document_id: string;
+          p_text?: string | null;
+          p_summary?: string | null;
+          p_error?: string | null;
+        };
+        Returns: DocumentRow;
       };
       /** Le compte connecté est-il super-administrateur de la plateforme ? */
       is_platform_admin: {

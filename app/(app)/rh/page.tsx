@@ -28,8 +28,6 @@ export default async function RhPage() {
     <>
       <AgentHero slug={SLUG} agent={agent} />
 
-
-
       <AgentTaskPanel
         agentSlug={SLUG}
         agentName={agent?.name ?? 'Manager RH'}

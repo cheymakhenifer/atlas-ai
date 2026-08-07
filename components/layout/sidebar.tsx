@@ -1,6 +1,12 @@
 import { AGENTS, AGENT_ORDER } from '@/lib/agents';
 import { navDotClassName } from '@/lib/format';
-import { AGENT_ICONS, DashboardIcon, IntegrationsIcon, SettingsIcon } from '@/components/layout/icons';
+import {
+  AGENT_ICONS,
+  DashboardIcon,
+  DocumentsIcon,
+  IntegrationsIcon,
+  SettingsIcon,
+} from '@/components/layout/icons';
 import { NavItem } from '@/components/layout/nav-item';
 import { OrganisationSwitcher } from '@/components/layout/organisation-switcher';
 import { SidebarFooter } from '@/components/layout/sidebar-footer';
@@ -68,6 +74,7 @@ export function Sidebar({ agents, isPlatformAdmin = false }: SidebarProps) {
 
       <div className="nav-group">
         <div className="nav-label">Système</div>
+        <NavItem href="/documents" icon={<DocumentsIcon />} label="Documents" />
         <NavItem href="/integrations" icon={<IntegrationsIcon />} label="Intégrations" />
         <NavItem href="/parametres" icon={<SettingsIcon />} label="Paramètres" />
         {isPlatformAdmin ? (

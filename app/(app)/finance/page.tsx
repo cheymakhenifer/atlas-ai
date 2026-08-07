@@ -29,8 +29,6 @@ export default async function FinancePage() {
     <>
       <AgentHero slug={SLUG} agent={agent} />
 
-
-
       <AgentTaskPanel
         agentSlug={SLUG}
         agentName={agent?.name ?? 'Manager Finance'}

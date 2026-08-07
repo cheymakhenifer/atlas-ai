@@ -442,6 +442,38 @@ async function handleEvent(
       return NextResponse.json({ ok: true });
     }
 
+    /**
+     * n8n a extrait le texte d'un document — ou a échoué.
+     *
+     * Un seul événement pour les deux cas : le champ `error` tranche. Cela
+     * évite qu'un workflow oublie de brancher sa sortie d'erreur et laisse un
+     * document éternellement « en cours d'analyse ».
+     */
+    case 'document.extracted': {
+      const documentId = text(payload, 'document_id');
+      if (!documentId) return fail(400, 'Champ « document_id » manquant.');
+
+      const extractionError = text(payload, 'error');
+      const extractedText = text(payload, 'text');
+
+      if (!extractionError && !extractedText) {
+        return fail(400, 'Fournissez « text » ou « error ».');
+      }
+
+      const { data: document, error } = await admin.rpc('complete_document_extraction', {
+        p_document_id: documentId,
+        p_text: extractedText,
+        p_summary: text(payload, 'summary'),
+        p_error: extractionError,
+      });
+
+      if (error) {
+        return fail(error.message === 'DOCUMENT_NOT_FOUND' ? 404 : 422, error.message);
+      }
+
+      return NextResponse.json({ ok: true, status: document?.status });
+    }
+
     default:
       return fail(400, `Événement inconnu : « ${kind} ».`);
   }

@@ -47,7 +47,19 @@ export const serverEnv = {
 
   /** Conservé pour compatibilité : surcharge dédiée au CEO. */
   n8nCeoWebhookUrl: process.env.N8N_CEO_WEBHOOK_URL,
+
+  /**
+   * Workflow n8n chargé d'extraire le texte des documents.
+   * À défaut, le webhook générique des agents est utilisé : le corps porte
+   * `event: "document.uploaded"`, le workflow n'a qu'à aiguiller.
+   */
+  n8nDocumentWebhookUrl: process.env.N8N_DOCUMENT_WEBHOOK_URL,
 } as const;
+
+/** Webhook chargé de l'analyse documentaire. */
+export function resolveDocumentWebhookUrl(): string | null {
+  return serverEnv.n8nDocumentWebhookUrl ?? serverEnv.n8nAgentWebhookUrl ?? null;
+}
 
 /**
  * Webhook à utiliser pour un agent donné.

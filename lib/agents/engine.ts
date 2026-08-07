@@ -36,6 +36,17 @@ const HISTORY_LIMIT = 20;
  */
 const MEMORY_LIMIT = 30;
 
+/**
+ * Budget de caractères pour les documents injectés.
+ *
+ * V1 sans découpage sémantique : on envoie le texte intégral des documents les
+ * plus récents jusqu'à ce plafond. Environ 15 000 caractères représentent
+ * quelques milliers de tokens — largement de quoi couvrir un contrat ou un
+ * devis, sans faire dériver le coût de chaque message. Au-delà, le RAG devient
+ * nécessaire : c'est un chantier V2.
+ */
+const DOCUMENT_CHAR_BUDGET = 15_000;
+
 /** Au-delà, on considère que n8n ne répondra pas dans cette requête. */
 const DISPATCH_TIMEOUT_MS = 15_000;
 
@@ -148,20 +159,28 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
 
   // 1. Contexte : l'agent (nom, prompt système), l'organisation, et ce que
   //    l'agent sait déjà de cette entreprise.
-  const [{ data: agent }, { data: organisation }, { data: memories }] = await Promise.all([
-    admin
-      .from('agents')
-      .select('slug, name, description, system_prompt')
-      .eq('organisation_id', organisationId)
-      .eq('slug', agentSlug)
-      .maybeSingle(),
-    admin.from('organisations').select('id, name, slug').eq('id', organisationId).maybeSingle(),
-    admin.rpc('recall', {
-      p_organisation_id: organisationId,
-      p_agent_slug: agentSlug,
-      p_limit: MEMORY_LIMIT,
-    }),
-  ]);
+  const [{ data: agent }, { data: organisation }, { data: memories }, { data: documentRows }] =
+    await Promise.all([
+      admin
+        .from('agents')
+        .select('slug, name, description, system_prompt')
+        .eq('organisation_id', organisationId)
+        .eq('slug', agentSlug)
+        .maybeSingle(),
+      admin.from('organisations').select('id, name, slug').eq('id', organisationId).maybeSingle(),
+      admin.rpc('recall', {
+        p_organisation_id: organisationId,
+        p_agent_slug: agentSlug,
+        p_limit: MEMORY_LIMIT,
+      }),
+      admin
+        .from('documents')
+        .select('id, name, summary, extracted_text')
+        .eq('organisation_id', organisationId)
+        .eq('status', 'ready')
+        .order('created_at', { ascending: false })
+        .limit(20),
+    ]);
 
   if (!agent || !organisation) {
     return { runId: null, error: "Cet agent n'est pas installé pour votre organisation." };
@@ -190,7 +209,24 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
     history = (data ?? []).reverse();
   }
 
-  // 3. Plafond horaire.
+  // 3. Documents, dans la limite du budget de caractères. Les plus récents
+  //    d'abord ; ceux qui ne tiennent pas sont annoncés par leur seul titre,
+  //    pour que l'agent sache qu'ils existent et puisse les demander.
+  const documents: Array<{ id: string; name: string; content: string | null }> = [];
+  let documentBudget = DOCUMENT_CHAR_BUDGET;
+
+  for (const document of documentRows ?? []) {
+    const body = document.extracted_text ?? document.summary ?? '';
+
+    if (body.length <= documentBudget) {
+      documents.push({ id: document.id, name: document.name, content: body || null });
+      documentBudget -= body.length;
+    } else {
+      documents.push({ id: document.id, name: document.name, content: null });
+    }
+  }
+
+  // 4. Plafond horaire.
   //
   //    Contrôlé ici plutôt qu'en base : le moteur est le SEUL chemin de création
   //    d'exécutions (les autres écritures sont interdites par la RLS), donc la
@@ -212,7 +248,7 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
     };
   }
 
-  // 4. Enregistrement de l'exécution AVANT l'appel : si n8n échoue, la trace
+  // 5. Enregistrement de l'exécution AVANT l'appel : si n8n échoue, la trace
   //    existe déjà et l'erreur est consultable.
   const { data: run, error: runError } = await admin
     .from('agent_runs')
@@ -226,6 +262,7 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
         message,
         history_size: history.length,
         memory_size: (memories ?? []).length,
+        document_count: documents.length,
         task_id: task?.id ?? null,
       },
       started_at: new Date().toISOString(),
@@ -237,7 +274,7 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
     return { runId: null, error: "L'exécution n'a pas pu être enregistrée." };
   }
 
-  // 5. Appel de n8n.
+  // 6. Appel de n8n.
   const payload = {
     event: 'agent.turn',
     run_id: run.id,
@@ -266,6 +303,9 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
     // Présent uniquement pour une délégation : l'agent sait qu'il exécute une
     // tâche et non qu'il répond à une conversation.
     task: task ?? null,
+    // `content` à null signifie « ce document existe mais dépasse le budget » :
+    // l'agent peut le mentionner et demander qu'on le lui fournisse.
+    documents,
     // n8n rappelle cette adresse en mode asynchrone. Le secret n'est pas
     // transmis : n8n le détient de son côté.
     callback_url: `${env.siteUrl.replace(/\/$/, '')}/api/webhooks/n8n`,
@@ -308,7 +348,7 @@ export async function dispatchAgentTurn(input: DispatchInput): Promise<DispatchR
     return { runId: run.id, error: reason };
   }
 
-  // 6. Mode synchrone : la réponse est déjà là, on clôture.
+  // 7. Mode synchrone : la réponse est déjà là, on clôture.
   //    Mode asynchrone : corps vide ou sans `reply`, on laisse le tour ouvert.
   let immediate: N8nImmediateResponse | null = null;
   try {

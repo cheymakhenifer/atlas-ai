@@ -693,7 +693,11 @@ async function main() {
       method: 'POST',
       body: { admin_user_id: userId, organisation_id: organisationId, action: 'e2e_probe' },
     });
-    const audit = await (await asUser('admin_audit_log?select=action&limit=5')).json();
+    // Filtré sur l'utilisateur de test : sans cela, la requête remonte les
+    // traces d'autres sessions et la vérification devient instable.
+    const audit = await (
+      await asUser(`admin_audit_log?admin_user_id=eq.${userId}&select=action`)
+    ).json();
     check(
       'le journal d’audit est alimenté et lisible',
       Array.isArray(audit) && audit.some((row) => row.action === 'e2e_probe'),
@@ -708,6 +712,108 @@ async function main() {
       Array.isArray(orgsRevoked) && orgsRevoked.length === 1,
       `${orgsRevoked?.length} organisation(s)`,
     );
+  }
+
+
+  // 12. Documents (migration 0009)
+  section('12. DOCUMENTS');
+
+  const docProbe = await db('documents?select=id&limit=1');
+  if (docProbe.status === 404) {
+    skip('documents', 'migration 0009 non appliquée — npm run db:migrate');
+  } else {
+    const storagePath = `${organisationId}/${crypto.randomUUID()}-contrat-test.txt`;
+    const fileBody = 'Contrat Delta Fret. Preavis de resiliation : 90 jours.';
+
+    const upload = await fetch(
+      `${SUPABASE_URL}/storage/v1/object/documents/${storagePath}`,
+      {
+        method: 'POST',
+        headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}`, 'Content-Type': 'text/plain' },
+        body: fileBody,
+      },
+    );
+    check('fichier stocké dans le bucket privé', upload.ok, `HTTP ${upload.status}`);
+
+    const [document] = await (
+      await db('documents', {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: {
+          organisation_id: organisationId,
+          name: 'contrat-test.txt',
+          mime_type: 'text/plain',
+          size_bytes: fileBody.length,
+          storage_path: storagePath,
+          uploaded_by: userId,
+        },
+      })
+    ).json();
+    check('document enregistré', Boolean(document?.id), JSON.stringify(document).slice(0, 150));
+
+    if (document?.id) {
+      // Le bucket doit être PRIVÉ : l'URL publique ne doit rien servir.
+      const publicTry = await fetch(`${SUPABASE_URL}/storage/v1/object/public/documents/${storagePath}`);
+      check('le bucket n’est pas public', !publicTry.ok, `HTTP ${publicTry.status}`);
+
+      // Extraction réussie
+      const extracted = await webhook({
+        event: 'document.extracted',
+        event_id: `doc-${document.id}`,
+        document_id: document.id,
+        text: fileBody,
+        summary: 'Contrat de transport, préavis 90 jours.',
+      });
+      check('webhook accepte document.extracted', extracted.ok, `HTTP ${extracted.status}`);
+
+      const [ready] = await (await db(`documents?id=eq.${document.id}&select=*`)).json();
+      check('document exploitable', ready?.status === 'ready', ready?.status);
+      check('texte conservé', ready?.extracted_text === fileBody);
+      check('résumé conservé', Boolean(ready?.summary));
+
+      // Échec d'extraction sur un second document
+      const [doc2] = await (
+        await db('documents', {
+          method: 'POST',
+          prefer: 'return=representation',
+          body: {
+            organisation_id: organisationId,
+            name: 'illisible.pdf',
+            mime_type: 'application/pdf',
+            storage_path: `${organisationId}/${crypto.randomUUID()}-illisible.pdf`,
+          },
+        })
+      ).json();
+
+      const failedDoc = await webhook({
+        event: 'document.extracted',
+        event_id: `doc-fail-${doc2.id}`,
+        document_id: doc2.id,
+        error: 'PDF protégé par mot de passe.',
+      });
+      check('échec d’extraction accepté', failedDoc.ok, `HTTP ${failedDoc.status}`);
+
+      const [failedRow] = await (await db(`documents?id=eq.${doc2.id}&select=status,extraction_error`)).json();
+      check('document marqué en échec', failedRow?.status === 'failed', failedRow?.status);
+      check('cause conservée', failedRow?.extraction_error === 'PDF protégé par mot de passe.');
+
+      // Cloisonnement : une autre organisation ne doit pas voir ce document.
+      const leak = await fetch(`${SUPABASE_URL}/rest/v1/documents?select=name`, {
+        headers: { apikey: ANON_KEY, Authorization: `Bearer ${ANON_KEY}` },
+      });
+      const leaked = await leak.json();
+      check(
+        'la clé publique ne voit aucun document',
+        Array.isArray(leaked) && leaked.length === 0,
+        JSON.stringify(leaked).slice(0, 100),
+      );
+
+      await db(`documents?organisation_id=eq.${organisationId}`, { method: 'DELETE' });
+      await fetch(`${SUPABASE_URL}/storage/v1/object/documents/${storagePath}`, {
+        method: 'DELETE',
+        headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` },
+      });
+    }
   }
 
 }

@@ -265,6 +265,50 @@ Les souvenirs pertinents sont réinjectés dans le champ `memory` de chaque
 { "event": "memory.forget", "memory_id": "7c4a…" }
 ```
 
+#### `document.extracted` — texte d'un document
+
+Atlas envoie d'abord `document.uploaded` vers `N8N_DOCUMENT_WEBHOOK_URL` (ou, à
+défaut, le webhook générique) avec une **URL signée valable une heure** :
+
+```jsonc
+{
+  "event": "document.uploaded",
+  "document": {
+    "id": "…", "name": "contrat.pdf", "mime_type": "application/pdf",
+    "size_bytes": 184320,
+    "download_url": "https://…"      // signée, expire en 1 h
+  },
+  "organisation": { "id": "…" },
+  "callback_url": "https://votre-domaine/api/webhooks/n8n"
+}
+```
+
+n8n télécharge, extrait le texte, et rappelle :
+
+```json
+{
+  "event": "document.extracted",
+  "document_id": "…",
+  "text": "Contrat de transport entre…",
+  "summary": "Accord cadre, préavis 90 jours."
+}
+```
+
+En cas d'échec, **le même événement** avec `error` à la place de `text` :
+
+```json
+{ "event": "document.extracted", "document_id": "…", "error": "PDF protégé." }
+```
+
+Un seul événement pour les deux cas, délibérément : cela évite qu'un workflow
+oublie de brancher sa sortie d'erreur et laisse un document éternellement
+« en cours d'analyse ».
+
+Le texte des documents `ready` est injecté dans le champ `documents` de chaque
+`agent.turn`, dans la limite de **15 000 caractères**. Au-delà, les documents
+sont annoncés par leur seul titre (`content: null`) : l'agent sait qu'ils
+existent. La recherche sémantique (RAG) est prévue en V2.
+
 #### `activity.log` — ligne du journal
 
 ```json
