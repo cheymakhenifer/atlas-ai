@@ -1,0 +1,82 @@
+import type {
+  ActivityRow,
+  AgentRow,
+  AgentStatus,
+  CampaignRow,
+  ChatMessageRow,
+  ContractRow,
+  DealRow,
+  DecisionRow,
+  ExecutiveItemRow,
+  IntegrationRow,
+  ManagerReportRow,
+  MemberRole,
+  MembershipRow,
+  MetricRow,
+  OrderRow,
+  OrganisationRow,
+  ProfileRow,
+  TagTone,
+} from './database';
+
+export type {
+  ActivityRow,
+  AgentRow,
+  AgentStatus,
+  CampaignRow,
+  ChatMessageRow,
+  ContractRow,
+  DealRow,
+  DecisionRow,
+  ExecutiveItemRow,
+  IntegrationRow,
+  ManagerReportRow,
+  MemberRole,
+  MembershipRow,
+  MetricRow,
+  OrderRow,
+  OrganisationRow,
+  ProfileRow,
+  TagTone,
+};
+
+/** Organisation accessible à l'utilisateur, avec son rôle dans celle-ci. */
+export interface OrganisationMembership {
+  organisation: OrganisationRow;
+  role: MemberRole;
+}
+
+/**
+ * Contexte résolu à chaque requête serveur : qui est connecté, dans quelle
+ * organisation, et à quelles autres organisations il a accès.
+ */
+export interface SessionContext {
+  userId: string;
+  email: string | null;
+  profile: ProfileRow | null;
+  organisation: OrganisationRow;
+  role: MemberRole;
+  organisations: OrganisationMembership[];
+}
+
+/** Identifiants des agents. Le slug fait le lien base ↔ route ↔ style. */
+export type AgentSlug =
+  | 'ceo'
+  | 'juridique'
+  | 'commercial'
+  | 'marketing'
+  | 'assistant'
+  | 'commandes';
+
+/** Configuration purement visuelle d'un agent (pas de la donnée métier). */
+export interface AgentPresentation {
+  slug: AgentSlug;
+  /** Route App Router correspondante. */
+  href: string;
+  /** Libellé de repli si l'agent n'existe pas encore en base. */
+  fallbackName: string;
+  /** Initiales affichées dans l'orbe. */
+  initials: string;
+  /** Classe de dégradé de l'orbe, définie dans globals.css. */
+  orbClassName: string;
+}

@@ -1,0 +1,54 @@
+import type { Metadata } from 'next';
+
+import { AgentHero } from '@/components/agents/agent-hero';
+import { AgentListCard } from '@/components/agents/agent-list-card';
+import { Button } from '@/components/ui/button';
+import { ListRow } from '@/components/ui/list-row';
+import { Tag } from '@/components/ui/tag';
+import { getAgentBySlug, getContracts } from '@/lib/queries';
+import { requireSessionContext } from '@/lib/session';
+
+export const metadata: Metadata = { title: 'Manager Juridique — Atlas AI' };
+
+const SLUG = 'juridique';
+
+export default async function JuridiquePage() {
+  const { organisation } = await requireSessionContext();
+
+  const [agent, contracts] = await Promise.all([
+    getAgentBySlug(organisation.id, SLUG),
+    getContracts(organisation.id),
+  ]);
+
+  return (
+    <>
+      <AgentHero
+        slug={SLUG}
+        agent={agent}
+        actions={
+          <>
+            <Button>Modèles de clauses</Button>
+            <Button variant="primary">+ Nouveau contrat</Button>
+          </>
+        }
+      />
+
+      <AgentListCard
+        title="Contrats suivis"
+        isEmpty={contracts.length === 0}
+        emptyMessage="Aucun contrat suivi. Ajoutez-en un pour lancer la veille juridique."
+      >
+        <>
+          {contracts.map((contract) => (
+            <ListRow
+              key={contract.id}
+              title={contract.title}
+              meta={contract.summary ?? undefined}
+              trailing={<Tag tone={contract.tone}>{contract.status_label}</Tag>}
+            />
+          ))}
+        </>
+      </AgentListCard>
+    </>
+  );
+}
