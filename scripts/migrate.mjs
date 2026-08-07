@@ -70,6 +70,22 @@ if (!DB_URL) {
 const statusOnly = process.argv.includes('--status');
 const dryRun = process.argv.includes('--dry-run');
 
+/**
+ * Adoption d'une base existante.
+ *
+ * Quand des migrations ont été appliquées à la main avant la mise en place de
+ * cet outil, les rejouer serait au mieux inutile, au pire risqué. `--mark-applied`
+ * les enregistre comme faites SANS les exécuter. C'est l'opération standard
+ * d'adoption d'un schéma préexistant.
+ *
+ *   node scripts/migrate.mjs --mark-applied 0001_x.sql 0002_y.sql
+ */
+const markIndex = process.argv.indexOf('--mark-applied');
+const markAsApplied =
+  markIndex === -1
+    ? []
+    : process.argv.slice(markIndex + 1).filter((arg) => !arg.startsWith('--'));
+
 function fingerprint(content) {
   return createHash('sha256').update(content, 'utf8').digest('hex').slice(0, 16);
 }
@@ -124,6 +140,15 @@ try {
           `      migration plutôt que de modifier celle-ci — sinon les environnements\n` +
           `      divergent en silence. Ignorée.${OFF}`,
       );
+      continue;
+    }
+
+    if (markAsApplied.includes(name)) {
+      await client.query(
+        'insert into public._atlas_migrations (name, fingerprint) values ($1, $2) on conflict (name) do update set fingerprint = excluded.fingerprint',
+        [name, hash],
+      );
+      console.log(`  ${YELLOW}=${OFF} ${name} ${DIM}marquée appliquée (non exécutée)${OFF}`);
       continue;
     }
 
