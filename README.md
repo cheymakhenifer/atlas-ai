@@ -33,7 +33,15 @@ migration est écrite pour être **rejouable** et **non destructive** : aucun
 
 | Migration | Objet |
 | --------- | ----- |
-| `0001_agent_registry_and_organisation_creation.sql` | Catalogue global des agents (`agent_templates`), colonnes `agents.system_prompt` / `updated_at`, fonctions `create_organisation()` et `sync_organisation_agents()` |
+| `0001` | Catalogue d'agents (`agent_templates`), `create_organisation()` |
+| `0002` | Moteur : `agent_runs`, `webhook_events`, temps réel |
+| `0003` | Rattrapage des prompts pour les organisations antérieures |
+| `0004` | Tâches et délégation, garde-fous anti-boucle |
+| `0005` | Correctif de transtypage dans `decide_task` |
+| `0006` | Mémoire persistante (`agent_memories`, `remember`, `recall`) |
+| `0007` | Super-administration et journal d'audit |
+| `0008` | Correctif : portée des policies plateforme |
+| `0009` | Documents : bucket privé et texte extrait |
 
 Une organisation créée **avant** la migration 0001 n'a ni Finance ni RH. Un
 administrateur de cette organisation les installe avec :
@@ -53,10 +61,17 @@ app/
     juridique/           Manager Juridique
     commercial/          Manager Commercial
     marketing/           Manager Marketing
+    finance/             Manager Finance
+    rh/                  Manager RH
     assistant/           Assistant Exécutif
     commandes/           Manager Commandes
+    documents/           Bibliothèque documentaire
     integrations/        Intégrations
-    parametres/          Paramètres
+    parametres/          Profil, coûts, mémoire, membres
+  admin/                 Console plateforme (super-administrateur)
+  api/webhooks/n8n/      Canal entrant du moteur
+  api/health/            Sonde de supervision
+  onboarding/            Création de la première organisation
   auth/callback/         Échange du code OAuth / confirmation e-mail
   globals.css            Design system (repris de la maquette)
 
@@ -70,16 +85,21 @@ components/
   auth/                  Formulaire de connexion
 
 lib/
-  supabase/              Clients navigateur, serveur et middleware
+  supabase/              Clients navigateur, serveur, middleware et admin
+  agents/                Moteur, délégation, signature HMAC, documents
+  admin/                 Garde et journal d'audit de la console plateforme
   queries/               Lecture des données, une fonction par ressource
-  actions/               Server Actions (auth, organisation, profil, chat)
+  actions/               Server Actions (auth, organisation, chat, tâches…)
   session.ts             Résolution du contexte multi-tenant
   agents.ts              Configuration d'affichage des agents
   format.ts              Formatage monétaire, dates, classes de statut
 
-hooks/                   useSupabase, useCurrentUser, useOrganisation
+hooks/                   useSupabase, useCurrentUser, useOrganisation,
+                         useRealtimeRefresh
 types/                   database.ts (schéma) et index.ts (types applicatifs)
-supabase/                schema.sql et jeu de données de démonstration
+supabase/                schema.sql, migrations/ et jeu de démonstration
+scripts/                 migrate.mjs, test-engine-e2e.mjs, test-webhook.sh
+docs/                    Contrat d'interface n8n
 ```
 
 ## Multi-tenant
@@ -142,10 +162,79 @@ ATLAS_URL=http://localhost:3000 N8N_WEBHOOK_SECRET=... ./scripts/test-webhook.sh
 
 ## Scripts
 
-| Commande            | Effet                                             |
-| ------------------- | ------------------------------------------------- |
-| `npm run dev`       | Serveur de développement                          |
-| `npm run build`     | Build de production                               |
-| `npm run typecheck` | Vérification TypeScript                           |
-| `npm run lint`      | ESLint                                            |
-| `npm run db:types`  | Régénère `types/database.ts` depuis le projet lié |
+| Commande               | Effet                                              |
+| ---------------------- | -------------------------------------------------- |
+| `npm run dev`          | Serveur de développement                           |
+| `npm run build`        | Build de production                                |
+| `npm run typecheck`    | Vérification TypeScript                            |
+| `npm run lint`         | ESLint                                             |
+| `npm run db:status`    | Migrations en attente, sans rien appliquer         |
+| `npm run db:migrate`   | Applique les migrations en attente                 |
+| `npm run test:e2e`     | 78 vérifications de bout en bout sur une vraie base |
+| `npm run test:webhook` | Sécurité du webhook entrant                        |
+
+> `npm run db:types` (régénération depuis Supabase) **écraserait**
+> `types/database.ts`, écrit et commenté à la main. Ne l'utiliser qu'en
+> connaissance de cause, puis relire le diff.
+
+## Mise en production
+
+### Variables obligatoires
+
+Voir `.env.example`. Trois points de vigilance :
+
+- `SUPABASE_SERVICE_ROLE_KEY` **contourne toute la RLS**. Serveur uniquement,
+  jamais préfixée `NEXT_PUBLIC_`. Sa fuite compromet toutes les organisations.
+- `NEXT_PUBLIC_SITE_URL` doit être l'URL publique réelle : elle sert aux
+  redirections d'authentification **et** à construire l'adresse de rappel
+  transmise à n8n. Une valeur erronée casse le mode asynchrone silencieusement.
+- `SUPABASE_DB_URL` ne sert qu'à `npm run db:migrate`. Ne pas la déployer.
+
+Côté Supabase, ajouter l'URL de production dans **Authentication → URL
+Configuration → Redirect URLs**, sans quoi la confirmation d'e-mail échoue.
+
+### Migrations
+
+```bash
+npm run db:status    # ce qui sera appliqué
+npm run db:migrate   # applique, une transaction par fichier
+```
+
+Sur une base déjà migrée à la main, adopter l'existant sans rejouer :
+
+```bash
+node scripts/migrate.mjs --mark-applied 0001_x.sql 0002_y.sql
+```
+
+### Vérifications
+
+```bash
+npm run typecheck && npm run lint && npm run build
+npm run test:e2e                     # 78 vérifications sur une vraie base
+ATLAS_URL=https://votre-domaine N8N_WEBHOOK_SECRET=… npm run test:webhook
+```
+
+`test:e2e` crée puis **supprime** un utilisateur et une organisation de test.
+Il est sûr à lancer contre la production, mais il écrit réellement.
+
+### Supervision
+
+`GET /api/health` — non authentifiée, n'expose aucune donnée.
+`200` si la base répond, `503` sinon. À brancher sur votre outil de veille.
+
+### Premier super-administrateur
+
+```sql
+insert into public.platform_admins (user_id, note)
+select id, 'fondateur' from auth.users where email = 'vous@exemple.com'
+on conflict (user_id) do nothing;
+```
+
+### Avant le premier client payant
+
+- [ ] Sauvegardes : vérifier le *point-in-time recovery* du plan Supabase.
+- [ ] Ajuster `ATLAS_MAX_RUNS_PER_HOUR` au volume attendu.
+- [ ] Brancher la sortie d'erreur des workflows n8n sur `agent.failed`,
+      sinon un échec laisse l'utilisateur devant « l'agent réfléchit ».
+- [ ] Content-Security-Policy : non posée (voir `next.config.mjs`), à traiter
+      avec un test de non-régression.
