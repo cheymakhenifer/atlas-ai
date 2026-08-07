@@ -154,6 +154,10 @@ Dirigeant → Server Action → agent_runs (running) → POST n8n ──┐ (ret
 - `components/layout/realtime-bridge.tsx` — une souscription Realtime par
   session ; tout changement en base redemande le rendu au serveur.
 
+**Workflow n8n prêt à importer** : [`docs/n8n-atlas-workflow.json`](docs/n8n-atlas-workflow.json),
+guide d'import dans [`docs/n8n-workflow-guide.md`](docs/n8n-workflow-guide.md).
+Un seul workflow gère les huit agents et tous les événements.
+
 Vérifier la sécurité du webhook :
 
 ```bash

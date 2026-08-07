@@ -1,0 +1,194 @@
+# Workflow n8n central — guide d'import
+
+Un **seul** workflow gère les huit agents et tous les événements. Fichier à
+importer : [`n8n-atlas-workflow.json`](n8n-atlas-workflow.json).
+
+> Ce workflow n'a pas été exécuté sur une instance n8n : il est construit
+> d'après le format d'import et validé structurellement (nœuds, liaisons,
+> expressions), mais les noms de paramètres varient légèrement selon les
+> versions de n8n. Prévoyez une passe de vérification après import.
+
+---
+
+## 1. Pourquoi un seul workflow
+
+Le prompt système, la mémoire, les documents et la tâche viennent **tous
+d'Atlas**, dans le corps de la requête. Le workflow ne connaît donc aucun
+agent en particulier : il assemble ce qu'il reçoit et appelle le LLM.
+
+Conséquence directe : **changer le comportement du Manager Juridique se fait
+depuis la console Atlas** (`/admin/prompts`), sans toucher à n8n. C'est ce qui
+rend le produit administrable sans redéploiement.
+
+---
+
+## 2. Import et configuration
+
+### a. Importer
+
+n8n → **Workflows** → **Import from File** → `n8n-atlas-workflow.json`.
+
+### b. Créer deux credentials `Header Auth`
+
+n8n → **Credentials** → **New** → *Header Auth*.
+
+| Nom | Header | Valeur |
+| --- | --- | --- |
+| `OpenAI — Authorization` | `Authorization` | `Bearer sk-…` (votre clé OpenAI) |
+| `Atlas — Authorization` | `Authorization` | `Bearer <N8N_WEBHOOK_SECRET>` |
+
+`N8N_WEBHOOK_SECRET` est **exactement** la valeur de votre `.env.local`. C'est
+elle qu'Atlas vérifie à temps constant sur chaque appel entrant.
+
+Rattachez-les aux nœuds marqués `REMPLACER` :
+
+- `Appel OpenAI` → *OpenAI — Authorization*
+- `Signaler l'échec à Atlas`, `Renvoyer le texte à Atlas`,
+  `Signaler l'échec (document)` → *Atlas — Authorization*
+
+### c. Activer et récupérer l'URL
+
+Activez le workflow, copiez l'URL de production du nœud `Webhook Atlas`
+(chemin `atlas`), et renseignez dans `.env.local` :
+
+```bash
+N8N_AGENT_WEBHOOK_URL=https://<votre-instance>/webhook/atlas
+```
+
+Retirez `N8N_CEO_WEBHOOK_URL` : il est prioritaire sur le webhook générique et
+continuerait à router le CEO vers l'ancien workflow.
+
+---
+
+## 3. Les nœuds, un par un
+
+### Entrée et aiguillage
+
+| Nœud | Type | Rôle |
+| --- | --- | --- |
+| `Webhook Atlas` | `webhook` | `POST /atlas`, réponse via *Respond to Webhook* |
+| `Quel événement ?` | `switch` | Aiguille sur `{{ $json.body.event }}` |
+
+Trois sorties : `agent.turn`, `document.uploaded`, et une sortie de repli qui
+répond `400` — un événement non géré ne doit pas rester sans réponse.
+
+### Branche `agent.turn`
+
+**`Composer le contexte`** (`code`) — le cœur du workflow. Assemble le message
+système à partir de ce qu'Atlas envoie :
+
+```javascript
+const p = $json.body ?? $json;
+const blocks = [p.agent?.system_prompt || ''];
+// + mémoire, + documents, + tâche en cours
+const messages = [
+  { role: 'system', content: blocks.filter(Boolean).join('\n') },
+  ...(p.history || []).map((m) => ({ role: m.role, content: m.content })),
+  { role: 'user', content: p.message },
+];
+```
+
+Sortie : `{ run_id, callback_url, agent_slug, openai: { model, messages } }`.
+
+> **Ne codez aucun prompt en dur ici.** Tout doit venir de `p.agent.system_prompt`,
+> sinon la console Atlas ne pilote plus rien.
+
+**`Appel OpenAI`** (`httpRequest`) — `POST https://api.openai.com/v1/chat/completions`,
+corps `={{ JSON.stringify($json.openai) }}`, timeout 120 s.
+`onError: continueErrorOutput` : la sortie d'erreur alimente la branche d'échec.
+
+**`Mettre en forme`** (`code`) — extrait la réponse **et calcule le coût** :
+
+```javascript
+const PRICES = { 'gpt-4o': { in: 2.50, out: 10.00 } }; // $ / million de tokens
+cost_usd = (tokensIn / 1e6) * price.in + (tokensOut / 1e6) * price.out;
+```
+
+C'est ce champ qui alimente la page **Consommation** d'Atlas. Sans lui, le coût
+affiché reste à zéro. **Tenez la table de prix à jour.**
+
+**`Répondre à Atlas`** — renvoie le JSON. Atlas est en mode synchrone.
+
+**Branche d'échec** : `Préparer l'échec` → `Signaler l'échec à Atlas`
+(`agent.failed` vers `callback_url`) → réponse.
+Sans elle, l'utilisateur resterait devant « l'agent réfléchit » jusqu'à
+l'expiration automatique de 5 minutes.
+
+### Branche `document.uploaded`
+
+| Nœud | Rôle |
+| --- | --- |
+| `Télécharger le fichier` | GET sur `download_url` (URL signée, valable 1 h), sortie binaire |
+| `Type de fichier ?` | Aiguille sur `mime_type` : PDF, tableur, ou texte |
+| `Extraire (PDF/tableur/texte)` | `extractFromFile` selon le cas |
+| `Normaliser le texte` | Ramène les trois sorties à un champ `text` unique |
+| `Renvoyer le texte à Atlas` | `document.extracted` vers `callback_url` |
+
+La branche d'erreur envoie **le même événement** avec `error` à la place de
+`text` : un document ne reste jamais « en analyse » indéfiniment.
+
+> Les **images** passent par la branche « texte » et ne produiront rien
+> d'exploitable. La lecture d'images demande un modèle multimodal : à ajouter
+> comme quatrième branche quand vous en aurez besoin.
+
+---
+
+## 4. Contrat — ce qu'Atlas envoie, ce qu'il attend
+
+Le détail complet est dans [`n8n-integration.md`](n8n-integration.md). Résumé :
+
+**Atlas → n8n** (`agent.turn`) :
+`run_id`, `trigger`, `organisation`, `agent{slug,name,system_prompt}`, `user`,
+`message`, `history[]`, `memory[]`, `documents[]`, `task|null`, `callback_url`.
+En-têtes : `X-Atlas-Signature` (HMAC du corps), `X-Atlas-Run-Id`.
+
+**n8n → Atlas** (réponse synchrone) :
+```json
+{ "reply": "…", "model": "gpt-4o", "tokens_in": 0, "tokens_out": 0, "cost_usd": 0 }
+```
+
+Seul `reply` est obligatoire ; les autres alimentent le suivi des coûts.
+
+---
+
+## 5. Aller plus loin depuis les prompts
+
+Le workflow ci-dessus ne fait qu'appeler le LLM. Pour que les agents
+**délèguent** et **mémorisent**, ajoutez un nœud `httpRequest` vers
+`callback_url` déclenché par ce que l'agent renvoie, ou — plus simple —
+demandez au modèle de produire du JSON structuré et aiguillez dessus :
+
+| Pour que l'agent… | Événement à poster |
+| --- | --- |
+| confie une tâche à un manager | `task.create` |
+| retienne une information | `memory.remember` |
+| mette à jour son statut | `agent.status` |
+| écrive au journal | `activity.log` |
+
+Tous ces événements vont à la même adresse `callback_url`, avec le même
+credential `Atlas — Authorization`.
+
+---
+
+## 6. Vérifier après import
+
+```bash
+# 1. le webhook entrant d'Atlas est bien protégé
+ATLAS_URL=https://votre-domaine N8N_WEBHOOK_SECRET=… npm run test:webhook
+
+# 2. la chaîne complète, sur une organisation de test créée puis supprimée
+npm run test:e2e
+```
+
+Puis, dans l'interface : écrivez au CEO. Si la réponse arrive et que la page
+**Paramètres → Consommation** affiche un coût non nul, tout est branché.
+
+### Symptômes courants
+
+| Symptôme | Cause probable |
+| --- | --- |
+| « L'agent réfléchit » sans fin | Branche d'échec non branchée sur `agent.failed` |
+| Coût à zéro | `Mettre en forme` ne renvoie pas `cost_usd` |
+| Le Juridique répond comme le CEO | Un prompt est codé en dur dans n8n au lieu d'utiliser `p.agent.system_prompt` |
+| Document bloqué « en analyse » | `document.extracted` jamais renvoyé |
+| `401` sur les rappels | Credential *Atlas — Authorization* absent ou secret différent |

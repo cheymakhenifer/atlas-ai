@@ -1,0 +1,701 @@
+{
+  "name": "Atlas — Agent central",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "atlas",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "name": "Webhook Atlas",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        -780,
+        300
+      ],
+      "id": "a1000000-0000-4000-8000-000000000001",
+      "webhookId": "atlas-central"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "r1",
+                    "leftValue": "={{ $json.body.event }}",
+                    "rightValue": "agent.turn",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "agent.turn"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "r2",
+                    "leftValue": "={{ $json.body.event }}",
+                    "rightValue": "document.uploaded",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "document.uploaded"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "inconnu"
+        }
+      },
+      "name": "Quel événement ?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        -560,
+        300
+      ],
+      "id": "a1000000-0000-4000-8000-000000000002"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Compose le contexte complet de l'agent pour l'appel LLM.\n// Tout vient d'Atlas : prompt système, mémoire, documents, tâche.\n// Ne codez RIEN en dur ici — sinon la console Atlas ne pilote plus rien.\n\nconst p = $json.body ?? $json;\n\nconst blocks = [p.agent?.system_prompt || ''];\n\nif (Array.isArray(p.memory) && p.memory.length) {\n  blocks.push('', 'CE QUE TU SAIS DE CETTE ENTREPRISE');\n  for (const m of p.memory) blocks.push(`- [${m.kind}] ${m.content}`);\n}\n\nconst withText = (p.documents || []).filter((d) => d.content);\nif (withText.length) {\n  blocks.push('', 'DOCUMENTS DISPONIBLES');\n  for (const d of withText) blocks.push(`--- ${d.name} ---`, d.content);\n}\n\nconst titlesOnly = (p.documents || []).filter((d) => !d.content);\nif (titlesOnly.length) {\n  blocks.push('', 'AUTRES DOCUMENTS (contenu non fourni — demande-le si besoin)');\n  for (const d of titlesOnly) blocks.push(`- ${d.name}`);\n}\n\nif (p.task) {\n  blocks.push(\n    '',\n    'TÂCHE QUI T’EST CONFIÉE',\n    `Titre : ${p.task.title}`,\n    p.task.description ? `Contexte : ${p.task.description}` : '',\n    `Priorité : ${p.task.priority}`,\n    'Réponds UNIQUEMENT par le résultat de cette tâche, prêt à être lu par le dirigeant.',\n  );\n}\n\nconst messages = [\n  { role: 'system', content: blocks.filter(Boolean).join('\\n') },\n  ...(p.history || []).map((m) => ({ role: m.role, content: m.content })),\n  { role: 'user', content: p.message },\n];\n\nreturn [\n  {\n    json: {\n      run_id: p.run_id,\n      callback_url: p.callback_url,\n      agent_slug: p.agent?.slug,\n      organisation_id: p.organisation?.id,\n      openai: { model: 'gpt-4o', temperature: 0.3, messages },\n    },\n  },\n];"
+      },
+      "name": "Composer le contexte",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -300,
+        140
+      ],
+      "id": "a1000000-0000-4000-8000-000000000003"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.openai) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "name": "Appel OpenAI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -60,
+        140
+      ],
+      "id": "a1000000-0000-4000-8000-000000000004",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REMPLACER",
+          "name": "OpenAI — Authorization"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Met en forme la réponse OpenAI au format attendu par Atlas,\n// et calcule le coût réel — c'est ce qui alimente la page Consommation.\n\nconst r = $json;\nconst ctx = $('Composer le contexte').first().json;\n\n// Tarifs en dollars par MILLION de tokens. À tenir à jour.\nconst PRICES = {\n  'gpt-4o':      { in: 2.50, out: 10.00 },\n  'gpt-4o-mini': { in: 0.15, out:  0.60 },\n};\n\nconst model = r.model || ctx.openai.model;\nconst price = PRICES[model] || PRICES['gpt-4o'];\nconst tokensIn = r.usage?.prompt_tokens ?? 0;\nconst tokensOut = r.usage?.completion_tokens ?? 0;\n\nconst reply = r.choices?.[0]?.message?.content?.trim() || '';\n\nreturn [\n  {\n    json: {\n      reply,\n      model,\n      tokens_in: tokensIn,\n      tokens_out: tokensOut,\n      cost_usd: Number(\n        ((tokensIn / 1e6) * price.in + (tokensOut / 1e6) * price.out).toFixed(6),\n      ),\n      // Trace visible dans le journal d'activité d'Atlas. Facultatif.\n      activity: `${ctx.agent_slug} a répondu.`,\n      activity_tone: 'blue',\n    },\n  },\n];"
+      },
+      "name": "Mettre en forme",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        60
+      ],
+      "id": "a1000000-0000-4000-8000-000000000005"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json) }}",
+        "options": {}
+      },
+      "name": "Répondre à Atlas",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        440,
+        60
+      ],
+      "id": "a1000000-0000-4000-8000-000000000006"
+    },
+    {
+      "parameters": {
+        "jsCode": "// L'appel LLM a échoué. On prévient Atlas plutôt que de laisser\n// l'utilisateur devant « l'agent réfléchit » jusqu'à l'expiration.\n\nconst ctx = $('Composer le contexte').first().json;\n\nreturn [\n  {\n    json: {\n      event: 'agent.failed',\n      run_id: ctx.run_id,\n      error: ($json.error?.message || $json.message || 'Appel LLM en échec').slice(0, 500),\n      callback_url: ctx.callback_url,\n    },\n  },\n];"
+      },
+      "name": "Préparer l’échec",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        260
+      ],
+      "id": "a1000000-0000-4000-8000-000000000007"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.callback_url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: $json.event, run_id: $json.run_id, error: $json.error }) }}",
+        "options": {}
+      },
+      "name": "Signaler l’échec à Atlas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        260
+      ],
+      "id": "a1000000-0000-4000-8000-000000000008",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REMPLACER",
+          "name": "Atlas — Authorization"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false }) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "name": "Répondre (échec)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        680,
+        260
+      ],
+      "id": "a1000000-0000-4000-8000-000000000009"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.body.document.download_url }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "name": "Télécharger le fichier",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -300,
+        520
+      ],
+      "id": "a1000000-0000-4000-8000-000000000010",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "d1",
+                    "leftValue": "={{ $('Webhook Atlas').first().json.body.document.mime_type }}",
+                    "rightValue": "application/pdf",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "pdf"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "d2",
+                    "leftValue": "={{ $('Webhook Atlas').first().json.body.document.mime_type }}",
+                    "rightValue": "spreadsheet",
+                    "operator": {
+                      "type": "string",
+                      "operation": "contains"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "tableur"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "texte"
+        }
+      },
+      "name": "Type de fichier ?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [
+        -60,
+        460
+      ],
+      "id": "a1000000-0000-4000-8000-000000000011"
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "data",
+        "options": {}
+      },
+      "name": "Extraire (PDF)",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        200,
+        380
+      ],
+      "id": "a1000000-0000-4000-8000-000000000012"
+    },
+    {
+      "parameters": {
+        "operation": "xlsx",
+        "binaryPropertyName": "data",
+        "options": {}
+      },
+      "name": "Extraire (tableur)",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        200,
+        520
+      ],
+      "id": "a1000000-0000-4000-8000-000000000013"
+    },
+    {
+      "parameters": {
+        "operation": "text",
+        "binaryPropertyName": "data",
+        "options": {}
+      },
+      "name": "Extraire (texte)",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        200,
+        660
+      ],
+      "id": "a1000000-0000-4000-8000-000000000014"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Ramène les sorties des différents extracteurs à un seul champ `text`.\n// PDF -> $json.text ; XLSX -> lignes ; texte brut -> $json.data.\n\nconst item = $json;\nlet text = '';\n\nif (typeof item.text === 'string') {\n  text = item.text;\n} else if (typeof item.data === 'string') {\n  text = item.data;\n} else {\n  // Feuille de calcul : une ligne par enregistrement.\n  const rows = $input.all().map((i) => i.json);\n  text = rows.map((row) => Object.values(row).join(' | ')).join('\\n');\n}\n\nconst src = $('Webhook Atlas').first().json.body;\n\nreturn [\n  {\n    json: {\n      event: 'document.extracted',\n      event_id: `doc-${src.document.id}`,\n      document_id: src.document.id,\n      text: text.slice(0, 200000),\n      summary: text.trim().slice(0, 200),\n      callback_url: src.callback_url,\n    },\n  },\n];"
+      },
+      "name": "Normaliser le texte",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        520
+      ],
+      "id": "a1000000-0000-4000-8000-000000000015"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.callback_url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: $json.event, event_id: $json.event_id, document_id: $json.document_id, text: $json.text, summary: $json.summary }) }}",
+        "options": {}
+      },
+      "name": "Renvoyer le texte à Atlas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        680,
+        520
+      ],
+      "id": "a1000000-0000-4000-8000-000000000016",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REMPLACER",
+          "name": "Atlas — Authorization"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true }) }}",
+        "options": {}
+      },
+      "name": "Répondre (document)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        920,
+        520
+      ],
+      "id": "a1000000-0000-4000-8000-000000000017"
+    },
+    {
+      "parameters": {
+        "jsCode": "// L'extraction a échoué. Même événement que le succès, champ `error`\n// à la place de `text` : le document ne reste pas « en analyse » à vie.\n\nconst src = $('Webhook Atlas').first().json.body;\n\nreturn [\n  {\n    json: {\n      event: 'document.extracted',\n      event_id: `doc-fail-${src.document.id}`,\n      document_id: src.document.id,\n      error: ($json.error?.message || $json.message || 'Extraction impossible').slice(0, 500),\n      callback_url: src.callback_url,\n    },\n  },\n];"
+      },
+      "name": "Préparer l’échec (document)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        200,
+        820
+      ],
+      "id": "a1000000-0000-4000-8000-000000000018"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.callback_url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ event: $json.event, event_id: $json.event_id, document_id: $json.document_id, error: $json.error }) }}",
+        "options": {}
+      },
+      "name": "Signaler l’échec (document)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        820
+      ],
+      "id": "a1000000-0000-4000-8000-000000000019",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REMPLACER",
+          "name": "Atlas — Authorization"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false }) }}",
+        "options": {}
+      },
+      "name": "Répondre (document en échec)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        680,
+        820
+      ],
+      "id": "a1000000-0000-4000-8000-000000000020"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, error: \"Événement non géré\" }) }}",
+        "options": {
+          "responseCode": 400
+        }
+      },
+      "name": "Répondre (événement inconnu)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1,
+      "position": [
+        -300,
+        1000
+      ],
+      "id": "a1000000-0000-4000-8000-000000000021"
+    }
+  ],
+  "connections": {
+    "Webhook Atlas": {
+      "main": [
+        [
+          {
+            "node": "Quel événement ?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Quel événement ?": {
+      "main": [
+        [
+          {
+            "node": "Composer le contexte",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Télécharger le fichier",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Répondre (événement inconnu)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Composer le contexte": {
+      "main": [
+        [
+          {
+            "node": "Appel OpenAI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Appel OpenAI": {
+      "main": [
+        [
+          {
+            "node": "Mettre en forme",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Préparer l’échec",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mettre en forme": {
+      "main": [
+        [
+          {
+            "node": "Répondre à Atlas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer l’échec": {
+      "main": [
+        [
+          {
+            "node": "Signaler l’échec à Atlas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signaler l’échec à Atlas": {
+      "main": [
+        [
+          {
+            "node": "Répondre (échec)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Télécharger le fichier": {
+      "main": [
+        [
+          {
+            "node": "Type de fichier ?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Préparer l’échec (document)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Type de fichier ?": {
+      "main": [
+        [
+          {
+            "node": "Extraire (PDF)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extraire (tableur)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Extraire (texte)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraire (PDF)": {
+      "main": [
+        [
+          {
+            "node": "Normaliser le texte",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraire (tableur)": {
+      "main": [
+        [
+          {
+            "node": "Normaliser le texte",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extraire (texte)": {
+      "main": [
+        [
+          {
+            "node": "Normaliser le texte",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normaliser le texte": {
+      "main": [
+        [
+          {
+            "node": "Renvoyer le texte à Atlas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Renvoyer le texte à Atlas": {
+      "main": [
+        [
+          {
+            "node": "Répondre (document)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Préparer l’échec (document)": {
+      "main": [
+        [
+          {
+            "node": "Signaler l’échec (document)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Signaler l’échec (document)": {
+      "main": [
+        [
+          {
+            "node": "Répondre (document en échec)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
