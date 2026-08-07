@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { OrganisationProvider } from '@/components/layout/organisation-provider';
 import { RealtimeBridge } from '@/components/layout/realtime-bridge';
 import { Sidebar } from '@/components/layout/sidebar';
+import { getPlatformAdmin } from '@/lib/admin/session';
 import { getAgents } from '@/lib/queries';
 import { getSessionContext } from '@/lib/session';
 
@@ -20,7 +21,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     redirect('/onboarding');
   }
 
-  const agents = await getAgents(context.organisation.id);
+  // Une seule requête supplémentaire, mémoïsée : la console reste découvrable
+  // sans être devinable par un compte ordinaire.
+  const [agents, platformAdmin] = await Promise.all([
+    getAgents(context.organisation.id),
+    getPlatformAdmin(),
+  ]);
 
   return (
     <OrganisationProvider
@@ -31,7 +37,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     >
       <RealtimeBridge />
       <div className="shell">
-        <Sidebar agents={agents} />
+        <Sidebar agents={agents} isPlatformAdmin={platformAdmin !== null} />
         <main className="main">{children}</main>
       </div>
     </OrganisationProvider>

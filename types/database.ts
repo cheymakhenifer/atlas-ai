@@ -337,6 +337,28 @@ export type AgentMemoryRow = {
   updated_at: string;
 };
 
+/** Compte disposant d'un droit de regard sur toute la plateforme. */
+export type PlatformAdminRow = {
+  user_id: string;
+  note: string | null;
+  created_at: string;
+};
+
+/**
+ * Trace des consultations d'un super-administrateur.
+ *
+ * Contrepartie du droit de regard : lire les conversations d'un client est
+ * intrusif et doit laisser une trace consultable.
+ */
+export type AdminAuditLogRow = {
+  id: string;
+  admin_user_id: string;
+  organisation_id: string | null;
+  action: string;
+  detail: Record<string, unknown>;
+  created_at: string;
+};
+
 /** Déduplication des webhooks entrants (n8n réessaie en cas d'échec réseau). */
 export type WebhookEventRow = {
   event_id: string;
@@ -392,6 +414,8 @@ export type Database = {
         | 'finished_at'
       >;
       webhook_events: TableDef<WebhookEventRow, 'source' | 'organisation_id' | 'received_at'>;
+      platform_admins: TableDef<PlatformAdminRow, 'note'>;
+      admin_audit_log: TableDef<AdminAuditLogRow, 'organisation_id' | 'detail'>;
       agent_memories: TableDef<
         AgentMemoryRow,
         | 'scope'
@@ -514,6 +538,11 @@ export type Database = {
           p_source_run_id?: string | null;
         };
         Returns: AgentMemoryRow;
+      };
+      /** Le compte connecté est-il super-administrateur de la plateforme ? */
+      is_platform_admin: {
+        Args: Record<string, never>;
+        Returns: boolean;
       };
       /** Souvenirs pertinents pour un agent, triés par importance puis récence. */
       recall: {

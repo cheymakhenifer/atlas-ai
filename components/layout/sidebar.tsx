@@ -9,6 +9,8 @@ import type { AgentRow } from '@/types';
 interface SidebarProps {
   /** Agents de l'organisation active, tels que stockés en base. */
   agents: AgentRow[];
+  /** Affiche l'accès à la console de plateforme. */
+  isPlatformAdmin?: boolean;
 }
 
 /**
@@ -19,7 +21,7 @@ interface SidebarProps {
  * Supabase. Un agent non encore installé reste visible avec son libellé de
  * repli et sans pastille : l'utilisateur voit l'équipe complète dès l'entrée.
  */
-export function Sidebar({ agents }: SidebarProps) {
+export function Sidebar({ agents, isPlatformAdmin = false }: SidebarProps) {
   const agentBySlug = new Map(agents.map((agent) => [agent.slug, agent]));
 
   const sidebarEntries = AGENT_ORDER.map((slug) => {
@@ -68,6 +70,9 @@ export function Sidebar({ agents }: SidebarProps) {
         <div className="nav-label">Système</div>
         <NavItem href="/integrations" icon={<IntegrationsIcon />} label="Intégrations" />
         <NavItem href="/parametres" icon={<SettingsIcon />} label="Paramètres" />
+        {isPlatformAdmin ? (
+          <NavItem href="/admin" icon={<IntegrationsIcon />} label="Console Atlas" />
+        ) : null}
       </div>
 
       <SidebarFooter />

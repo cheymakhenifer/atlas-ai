@@ -598,6 +598,118 @@ async function main() {
     `${usageRuns.length} exécutions, total ${totalCost}`,
   );
 
+
+  // 11. Super-administration (migration 0007)
+  section('11. SUPER-ADMINISTRATION');
+
+  const adminProbe = await db('platform_admins?select=user_id&limit=1');
+  if (adminProbe.status === 404) {
+    skip('super-administration', 'migration 0007 non appliquée — npm run db:migrate');
+  } else {
+    // Un compte ORDINAIRE ne doit rien voir des autres clients.
+    const asUser = (path) =>
+      fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
+        headers: { apikey: ANON_KEY, Authorization: `Bearer ${userJwt}` },
+      });
+
+    const isAdminBefore = await (
+      await fetch(`${SUPABASE_URL}/rest/v1/rpc/is_platform_admin`, {
+        method: 'POST',
+        headers: { apikey: ANON_KEY, Authorization: `Bearer ${userJwt}`, 'Content-Type': 'application/json' },
+        body: '{}',
+      })
+    ).json();
+    check('un compte ordinaire n’est pas super-admin', isAdminBefore === false, String(isAdminBefore));
+
+    const orgsBefore = await (await asUser('organisations?select=id')).json();
+    check(
+      'un compte ordinaire ne voit que sa propre organisation',
+      Array.isArray(orgsBefore) && orgsBefore.length === 1,
+      `${orgsBefore?.length} organisation(s)`,
+    );
+
+    const templatesBefore = await asUser('agent_templates?select=slug&limit=1');
+    const patchBefore = await fetch(`${SUPABASE_URL}/rest/v1/agent_templates?slug=eq.ceo`, {
+      method: 'PATCH',
+      headers: { apikey: ANON_KEY, Authorization: `Bearer ${userJwt}`, 'Content-Type': 'application/json', Prefer: 'return=representation' },
+      body: JSON.stringify({ system_prompt: 'PIRATAGE' }),
+    });
+    const patched = await patchBefore.json();
+    check(
+      'un compte ordinaire ne peut pas modifier les prompts du catalogue',
+      !Array.isArray(patched) || patched.length === 0,
+      `HTTP ${patchBefore.status} — ${JSON.stringify(patched).slice(0, 120)}`,
+    );
+    check('le catalogue reste lisible par tous', templatesBefore.ok, `HTTP ${templatesBefore.status}`);
+
+    // Promotion, puis les mêmes contrôles.
+    await db('platform_admins', { method: 'POST', body: { user_id: userId, note: 'e2e' } });
+
+    const isAdminAfter = await (
+      await fetch(`${SUPABASE_URL}/rest/v1/rpc/is_platform_admin`, {
+        method: 'POST',
+        headers: { apikey: ANON_KEY, Authorization: `Bearer ${userJwt}`, 'Content-Type': 'application/json' },
+        body: '{}',
+      })
+    ).json();
+    check('le compte promu est reconnu super-admin', isAdminAfter === true, String(isAdminAfter));
+
+    const orgsAfter = await (await asUser('organisations?select=id')).json();
+    check(
+      'le super-admin voit toutes les organisations',
+      Array.isArray(orgsAfter) && orgsAfter.length >= 1,
+      `${orgsAfter?.length} organisation(s)`,
+    );
+
+    const runsAfter = await (await asUser('agent_runs?select=id&limit=5')).json();
+    check('le super-admin voit les exécutions', Array.isArray(runsAfter));
+
+    // `agent_templates` est GLOBAL : la suppression de l'organisation de test ne
+    // le restaure pas. On capture la valeur d'origine et on la remet en place,
+    // sinon le test abîmerait durablement le catalogue de production.
+    const [ceoTemplate] = await (await db('agent_templates?slug=eq.ceo&select=description')).json();
+    const originalDescription = ceoTemplate?.description ?? null;
+
+    const patchAfter = await fetch(`${SUPABASE_URL}/rest/v1/agent_templates?slug=eq.ceo`, {
+      method: 'PATCH',
+      headers: { apikey: ANON_KEY, Authorization: `Bearer ${userJwt}`, 'Content-Type': 'application/json', Prefer: 'return=representation' },
+      body: JSON.stringify({ description: '__e2e_probe__' }),
+    });
+    check('le super-admin peut modifier le catalogue', patchAfter.ok, `HTTP ${patchAfter.status}`);
+
+    await db('agent_templates?slug=eq.ceo', {
+      method: 'PATCH',
+      body: { description: originalDescription },
+    });
+    const [restored] = await (await db('agent_templates?slug=eq.ceo&select=description')).json();
+    check(
+      'catalogue restauré à l’identique après le test',
+      restored?.description === originalDescription,
+      String(restored?.description).slice(0, 60),
+    );
+
+    // Journal d'audit
+    await db('admin_audit_log', {
+      method: 'POST',
+      body: { admin_user_id: userId, organisation_id: organisationId, action: 'e2e_probe' },
+    });
+    const audit = await (await asUser('admin_audit_log?select=action&limit=5')).json();
+    check(
+      'le journal d’audit est alimenté et lisible',
+      Array.isArray(audit) && audit.some((row) => row.action === 'e2e_probe'),
+      JSON.stringify(audit).slice(0, 120),
+    );
+
+    // Rétrogradation : l'accès doit disparaître immédiatement.
+    await db(`platform_admins?user_id=eq.${userId}`, { method: 'DELETE' });
+    const orgsRevoked = await (await asUser('organisations?select=id')).json();
+    check(
+      'la rétrogradation retire l’accès immédiatement',
+      Array.isArray(orgsRevoked) && orgsRevoked.length === 1,
+      `${orgsRevoked?.length} organisation(s)`,
+    );
+  }
+
 }
 
 try {

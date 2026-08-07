@@ -127,6 +127,15 @@
 
   .empty-hint { font-size: 12px; color: var(--text-faint); padding: 20px 4px; text-align: center; }
 
+  /* Console plateforme */
+  .admin-shell { min-height: 100vh; }
+  .admin-bar { display: flex; align-items: center; gap: 20px; padding: 12px 34px; background: var(--sidebar); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 10; }
+  .admin-nav { display: flex; gap: 6px; margin-left: auto; }
+  .admin-nav .nav-item { padding: 6px 12px; }
+
+  .template-editor textarea { width: 100%; border: 1px solid var(--border); border-radius: 10px; padding: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.55; resize: vertical; background: #FAFAFC; color: var(--text); }
+  .template-editor-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; flex-wrap: wrap; }
+
   /* Consommation */
   .usage-figures { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; padding-bottom: 14px; margin-bottom: 6px; border-bottom: 1px solid var(--border); }
   .usage-figures .kpi-value { font-size: 20px; margin-top: 4px; }

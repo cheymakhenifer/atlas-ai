@@ -1,5 +1,6 @@
 import type {
   ActivityRow,
+  AdminAuditLogRow,
   AgentMemoryRow,
   AgentRow,
   AgentRunRow,
@@ -22,6 +23,7 @@ import type {
   MetricRow,
   OrderRow,
   OrganisationRow,
+  PlatformAdminRow,
   ProfileRow,
   TagTone,
   TaskPriority,
@@ -32,6 +34,7 @@ import type {
 
 export type {
   ActivityRow,
+  AdminAuditLogRow,
   AgentMemoryRow,
   AgentRow,
   AgentRunRow,
@@ -54,6 +57,7 @@ export type {
   MetricRow,
   OrderRow,
   OrganisationRow,
+  PlatformAdminRow,
   ProfileRow,
   TagTone,
   TaskPriority,
