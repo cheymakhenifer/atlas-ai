@@ -1,7 +1,12 @@
 import { NextResponse, type NextRequest } from 'next/server';
 
 import { delegateTask } from '@/lib/agents/delegation';
-import { serverEnv } from '@/lib/env.server';
+import { env } from '@/lib/env';
+import {
+  resolveAgentWebhookUrl,
+  resolveDocumentWebhookUrl,
+  serverEnv,
+} from '@/lib/env.server';
 import { safeEqual, verifySignature } from '@/lib/agents/signature';
 import { createAdminClient } from '@/lib/supabase/admin';
 import type { AgentStatus, MemoryKind, TagTone, TaskPriority, TaskStatus } from '@/types';
@@ -482,7 +487,53 @@ async function handleEvent(
   }
 }
 
-/** Sonde de disponibilité, pour vérifier l'URL depuis n8n sans rien écrire. */
-export async function GET() {
-  return NextResponse.json({ ok: true, service: 'atlas-n8n-webhook' });
+/**
+ * Sonde de disponibilité, et diagnostic de configuration.
+ *
+ * Sans jeton : confirme seulement que la route existe. C'est ce que n8n ou un
+ * outil de supervision peut voir.
+ *
+ * Avec le jeton partagé : renvoie la configuration EFFECTIVE du moteur — quel
+ * webhook sera réellement appelé pour un agent, quelle adresse de rappel sera
+ * transmise. Sans cela, diagnostiquer un déploiement demande de lire les
+ * variables d'environnement de l'hébergeur, ce qui n'est pas toujours possible.
+ *
+ * Les URL de webhook ne sont JAMAIS exposées sans authentification : les
+ * connaître suffit à déclencher les workflows et à consommer le budget LLM.
+ */
+export async function GET(request: NextRequest) {
+  const header = request.headers.get('authorization') ?? '';
+  const bearer = header.startsWith('Bearer ') ? header.slice(7) : '';
+
+  let authorised = false;
+  try {
+    authorised = Boolean(bearer) && safeEqual(bearer, serverEnv.n8nWebhookSecret);
+  } catch {
+    authorised = false;
+  }
+
+  if (!authorised) {
+    return NextResponse.json({ ok: true, service: 'atlas-n8n-webhook' });
+  }
+
+  const agents = ['ceo', 'juridique', 'commercial', 'marketing', 'finance', 'rh', 'assistant', 'commandes'];
+
+  return NextResponse.json({
+    ok: true,
+    service: 'atlas-n8n-webhook',
+    diagnostic: {
+      site_url: env.siteUrl,
+      callback_url: `${env.siteUrl.replace(/\/$/, '')}/api/webhooks/n8n`,
+      callback_is_public: !/localhost|127\.0\.0\.1/.test(env.siteUrl),
+      agent_webhooks: Object.fromEntries(
+        agents.map((slug) => [slug, resolveAgentWebhookUrl(slug) ?? null]),
+      ),
+      document_webhook: resolveDocumentWebhookUrl(),
+      // Vestige d'une compatibilité retirée : s'il est encore défini quelque
+      // part, il n'a plus aucun effet, mais autant le signaler.
+      legacy_ceo_url_still_set: Boolean(process.env.N8N_CEO_WEBHOOK_URL),
+      service_role_present: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
+      max_runs_per_hour: Number(process.env.ATLAS_MAX_RUNS_PER_HOUR ?? 120),
+    },
+  });
 }

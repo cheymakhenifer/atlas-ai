@@ -45,9 +45,6 @@ export const serverEnv = {
    */
   n8nAgentWebhookUrl: process.env.N8N_AGENT_WEBHOOK_URL,
 
-  /** Conservé pour compatibilité : surcharge dédiée au CEO. */
-  n8nCeoWebhookUrl: process.env.N8N_CEO_WEBHOOK_URL,
-
   /**
    * Workflow n8n chargé d'extraire le texte des documents.
    * À défaut, le webhook générique des agents est utilisé : le corps porte
@@ -63,16 +60,19 @@ export function resolveDocumentWebhookUrl(): string | null {
 
 /**
  * Webhook à utiliser pour un agent donné.
- * Ordre de résolution : surcharge par agent, puis webhook générique.
- * `null` si rien n'est configuré — l'appelant le signale proprement.
+ *
+ * Ordre de résolution : surcharge par agent (`N8N_WEBHOOK_URL_<SLUG>`), puis
+ * webhook générique. `null` si rien n'est configuré.
+ *
+ * `N8N_CEO_WEBHOOK_URL` n'est PLUS consulté. Cette compatibilité héritée
+ * primait sur le webhook générique et a envoyé le CEO vers l'ancien workflow
+ * alors que la configuration semblait correcte — un piège silencieux, qui reste
+ * armé tant que la variable traîne dans un environnement. La surcharge par
+ * agent (`N8N_WEBHOOK_URL_CEO`) couvre le même besoin, explicitement.
  */
 export function resolveAgentWebhookUrl(agentSlug: string): string | null {
   const perAgent = process.env[`N8N_WEBHOOK_URL_${agentSlug.toUpperCase()}`];
   if (perAgent) return perAgent;
-
-  if (agentSlug === 'ceo' && serverEnv.n8nCeoWebhookUrl) {
-    return serverEnv.n8nCeoWebhookUrl;
-  }
 
   return serverEnv.n8nAgentWebhookUrl ?? null;
 }
@@ -82,6 +82,6 @@ export function isEngineConfigured(): boolean {
   return Boolean(
     process.env.SUPABASE_SERVICE_ROLE_KEY &&
       process.env.N8N_WEBHOOK_SECRET &&
-      (process.env.N8N_AGENT_WEBHOOK_URL || process.env.N8N_CEO_WEBHOOK_URL),
+      process.env.N8N_AGENT_WEBHOOK_URL,
   );
 }
