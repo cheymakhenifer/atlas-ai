@@ -532,6 +532,11 @@ export type Database = {
         Args: { p_run_id: string; p_error: string };
         Returns: undefined;
       };
+      /** Clôt les documents restés en analyse trop longtemps (n8n muet). */
+      expire_stale_documents: {
+        Args: { p_organisation_id: string; p_older_than?: string };
+        Returns: number;
+      };
       /** Clôt les exécutions restées ouvertes trop longtemps (n8n muet). */
       expire_stale_agent_runs: {
         Args: { p_organisation_id: string; p_older_than?: string };

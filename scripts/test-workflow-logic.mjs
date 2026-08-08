@@ -40,7 +40,8 @@ const basePayload = {
 };
 
 const ceoCtx = runCode(code('Composer le contexte'), basePayload);
-check('CEO : mode structuré activé', ceoCtx.structured === true);
+check('CEO : sortie JSON demandée', ceoCtx.is_ceo === true);
+check('CEO en conversation : délégation autorisée', ceoCtx.allow_delegate === true);
 check('CEO : response_format json_object', ceoCtx.openai.response_format?.type === 'json_object');
 check('mémoire injectée dans le système', ceoCtx.openai.messages[0].content.includes('38 % du CA'));
 check('document avec texte injecté', ceoCtx.openai.messages[0].content.includes('Préavis 90 jours'));
@@ -51,16 +52,34 @@ check('message courant en dernier', ceoCtx.openai.messages.at(-1).content === 'A
 const mgrCtx = runCode(code('Composer le contexte'), {
   body: { ...basePayload.body, agent: { slug: 'juridique', system_prompt: 'Tu es le juridique.' } },
 });
-check('manager : PAS de mode structuré', mgrCtx.structured === false);
+check('manager : pas de sortie JSON', mgrCtx.is_ceo === false);
 check('manager : pas de response_format', mgrCtx.openai.response_format === undefined);
 
 const cascadeCtx = runCode(code('Composer le contexte'), {
   body: { ...basePayload.body, trigger: 'delegation' },
 });
 check(
-  'CEO déclenché PAR une délégation : pas de sortie structurée (anti-cascade)',
-  cascadeCtx.structured === false,
+  'CEO déclenché PAR une délégation : JSON quand même analysé',
+  cascadeCtx.is_ceo === true,
 );
+check(
+  'CEO déclenché PAR une délégation : délégation INTERDITE (anti-cascade)',
+  cascadeCtx.allow_delegate === false,
+);
+
+// Régression observée en production : le résultat de la tâche affichait le JSON
+// brut parce que la sortie n'était analysée que hors délégation.
+const cascadeOut = runCode(
+  code('Mettre en forme'),
+  {
+    model: 'gpt-4o',
+    usage: { prompt_tokens: 10, completion_tokens: 5 },
+    choices: [{ message: { content: JSON.stringify({ reply: 'Résultat propre.', delegate: { agent: 'juridique', title: 'x' } }) } }],
+  },
+  { 'Composer le contexte': cascadeCtx },
+);
+check('CEO en délégation : reply extrait, pas de JSON brut', cascadeOut.reply === 'Résultat propre.');
+check('CEO en délégation : delegate ignoré', cascadeOut._delegate === null);
 
 // ---------------------------------------------------------------------------
 console.log('\nMETTRE EN FORME');
