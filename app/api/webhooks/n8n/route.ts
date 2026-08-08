@@ -126,6 +126,16 @@ export async function POST(request: NextRequest) {
 
   const authError = authorize(request, rawBody);
   if (authError) {
+    // Journalisé : un appelant légitime dont le credential n'est pas rattaché
+    // reçoit un 401 que rien ne signale par ailleurs — c'est exactement ainsi
+    // qu'une délégation échoue en silence. La trace apparaît dans les journaux
+    // de l'hébergeur. Aucun secret n'est écrit.
+    console.warn('[webhook] appel rejeté', {
+      reason: authError,
+      has_bearer: (request.headers.get('authorization') ?? '').startsWith('Bearer '),
+      has_signature: Boolean(request.headers.get('x-atlas-signature')),
+      body_preview: rawBody.slice(0, 120),
+    });
     return fail(401, authError);
   }
 

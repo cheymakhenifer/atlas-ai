@@ -50,11 +50,23 @@ Rattachez-les à ces nœuds (leur sélecteur de credential est vide à l'import)
 | Nœud | Credential |
 | --- | --- |
 | `Appel OpenAI` | *OpenAI — Authorization* |
+| **`Créer la tâche dans Atlas`** | *Atlas — Authorization* |
 | `Renvoyer le texte à Atlas` | *Atlas — Authorization* |
 | `Signaler l'échec (document)` | *Atlas — Authorization* |
 
-Trois nœuds seulement : la branche d'échec de `agent.turn` n'appelle plus rien
-et n'a donc plus besoin de credential.
+**Les quatre.** `Créer la tâche dans Atlas` est le plus facile à oublier : il
+est en bout de branche, après la réponse au dirigeant. Sans son credential,
+Atlas renvoie `401`, le nœud est en `continueRegularOutput`, et **la délégation
+échoue en silence** : le CEO annonce qu'il confie le dossier, mais aucune tâche
+n'apparaît. Symptôme observé en production.
+
+Pour lister les nœuds à rattacher sans se tromper :
+
+```bash
+node -e 'const w=require("./docs/n8n-atlas-workflow.json");
+for (const n of w.nodes) if (n.parameters?.authentication === "genericCredentialType")
+  console.log(n.name, "->", (n.parameters.url||"").includes("openai") ? "OpenAI" : "Atlas");'
+```
 
 ### c. Activer et récupérer l'URL
 
